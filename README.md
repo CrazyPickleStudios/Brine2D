@@ -1532,8 +1532,8 @@ tests/
 | Platform | GPU Backend | CI Status |
 |---|---|---|
 | Windows | Vulkan / Direct3D 12 | ✅ Tested |
-| macOS | Metal | ✅ CI green, runtime untested |
-| Linux | Vulkan | ✅ CI green, runtime untested |
+| macOS | Metal | ✅ CI green, limited testing |
+| Linux | Vulkan | ✅ CI green, limited testing |
 
 SDL3 provides the cross-platform layer. macOS and Linux build and test clean in CI. In-game runtime testing on those platforms is community-sourced — reports welcome.
 
