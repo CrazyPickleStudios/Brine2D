@@ -93,7 +93,8 @@ internal sealed partial class SDL3Renderer : IRenderer, ISDL3WindowProvider, ITe
         ITexture? TextureRef,
         bool IsParticle,
         int ParticleFirstInstance,
-        int ParticleInstanceCount
+        int ParticleInstanceCount,
+        Matrix4x4 ViewProjection
     )
     {
         public nint ResolvedRenderTargetHandle => IsUserRenderTarget && UserRenderTarget != null
@@ -142,7 +143,18 @@ internal sealed partial class SDL3Renderer : IRenderer, ISDL3WindowProvider, ITe
     public ICamera? Camera
     {
         get => _stateManager.Camera;
-        set => _stateManager.Camera = value;
+        set
+        {
+            if (ReferenceEquals(_stateManager.Camera, value))
+                return;
+
+            // Vertices already appended to the open batch were generated under the
+            // outgoing camera. Flush now so they get stamped with that camera's matrix
+            // at FlushBatch time, instead of silently inheriting whatever camera is
+            // active when the batch eventually flushes (see DrawCallRecord.ViewProjection).
+            FlushBatch();
+            _stateManager.Camera = value;
+        }
     }
 
     public int Width => _viewportWidth;
@@ -659,7 +671,8 @@ internal sealed partial class SDL3Renderer : IRenderer, ISDL3WindowProvider, ITe
             _batchRenderer.CurrentBoundTextureRef,
             false,
             0,
-            0
+            0,
+            ComputeViewProjection(targetWidth, targetHeight)
         ));
 
         _batchRenderer.Clear();
@@ -730,7 +743,8 @@ internal sealed partial class SDL3Renderer : IRenderer, ISDL3WindowProvider, ITe
             TextureRef: textureRef,
             IsParticle: true,
             ParticleFirstInstance: firstInstance,
-            ParticleInstanceCount: instanceCount
+            ParticleInstanceCount: instanceCount,
+            ViewProjection: ComputeViewProjection(targetWidth, targetHeight)
         ));
     }
 
@@ -799,6 +813,7 @@ internal sealed partial class SDL3Renderer : IRenderer, ISDL3WindowProvider, ITe
         bool scissorBound = false;
         bool samplerBound = false;
         bool activeIsParticleMode = false;
+        Matrix4x4 activeViewProjection = default;
 
         foreach (var dc in _pendingDrawCalls)
         {
@@ -892,7 +907,13 @@ internal sealed partial class SDL3Renderer : IRenderer, ISDL3WindowProvider, ITe
                     MaxDepth = 1.0f
                 };
                 SDL3.SDL.SetGPUViewport(activeRenderPass, ref viewport);
-                PushUniformData(commandBuffer, dc.TargetWidth, dc.TargetHeight);
+                PushUniformData(commandBuffer, dc.ViewProjection);
+                activeViewProjection = dc.ViewProjection;
+            }
+            else if (dc.ViewProjection != activeViewProjection)
+            {
+                PushUniformData(commandBuffer, dc.ViewProjection);
+                activeViewProjection = dc.ViewProjection;
             }
 
             if (failedRenderTarget == renderTargetHandle)
@@ -995,12 +1016,8 @@ internal sealed partial class SDL3Renderer : IRenderer, ISDL3WindowProvider, ITe
     /// made after the pass begins will not take effect until the next render pass
     /// (triggered by a render-target switch or a new frame).
     /// </remarks>
-    private void PushUniformData(nint commandBuffer, int targetWidth, int targetHeight)
+    private void PushUniformData(nint commandBuffer, Matrix4x4 viewProjection)
     {
-        var viewMatrix = _stateManager.Camera?.GetViewMatrix() ?? Matrix4x4.Identity;
-        var projection = Matrix4x4.CreateOrthographicOffCenter(0, targetWidth, targetHeight, 0, -1, 1);
-        var viewProjection = viewMatrix * projection;
-
         unsafe
         {
             SDL3.SDL.PushGPUVertexUniformData(
@@ -1010,6 +1027,19 @@ internal sealed partial class SDL3Renderer : IRenderer, ISDL3WindowProvider, ITe
                 (uint)sizeof(Matrix4x4)
             );
         }
+    }
+
+    /// <summary>
+    /// Computes the view-projection matrix using the camera current at the time of the call.
+    /// Must be called when a draw call is enqueued (not when the render pass executes), so the
+    /// camera state in effect at <c>DrawX</c>/<c>EnqueueParticleDrawCall</c> time is captured,
+    /// even though GPU submission happens later in <see cref="ExecuteDrawCalls"/>.
+    /// </summary>
+    private Matrix4x4 ComputeViewProjection(int targetWidth, int targetHeight)
+    {
+        var viewMatrix = _stateManager.Camera?.GetViewMatrix() ?? Matrix4x4.Identity;
+        var projection = Matrix4x4.CreateOrthographicOffCenter(0, targetWidth, targetHeight, 0, -1, 1);
+        return viewMatrix * projection;
     }
 
     /// <remarks>

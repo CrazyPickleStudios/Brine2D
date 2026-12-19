@@ -199,6 +199,36 @@ public class PhysicsBodyComponentBehaviorTests : PhysicsTestBase
     }
 
     [Fact]
+    public void FastBodyHittingStaticWall_ContinuousEnabledWithoutPreSolveFilter_DoesNotCrashOrTunnel()
+    {
+        var world = CreateTestWorld();
+        var system = new Box2DPhysicsSystem(PhysicsWorld);
+
+        var ball = world.CreateEntity()
+            .AddComponent<TransformComponent>(t => t.LocalPosition = new Vector2(0f, 0f))
+            .AddComponent<PhysicsBodyComponent>(c =>
+            {
+                c.Shape = new CircleShape(10f);
+                c.GravityScale = 0f;
+                c.InitialLinearVelocity = new Vector2(3000f, 0f);
+            });
+
+        world.CreateEntity()
+            .AddComponent<TransformComponent>(t => t.LocalPosition = new Vector2(200f, 0f))
+            .AddComponent<PhysicsBodyComponent>(c =>
+            {
+                c.Shape = new BoxShape(20f, 200f);
+                c.BodyType = PhysicsBodyType.Static;
+            });
+
+        world.Flush();
+        for (int i = 0; i < 30; i++)
+            system.FixedUpdate(world, FixedTime);
+
+        Assert.True(ball.GetComponent<TransformComponent>()!.Position.X < 190f);
+    }
+
+    [Fact]
     public void IsBullet_LiveToggle_RebuildPreservesVelocity()
     {
         var world = CreateTestWorld();

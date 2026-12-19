@@ -11,6 +11,7 @@ namespace Brine2D.Systems.Rendering;
 public class ShapeRenderSystem : RenderSystemBase, IDisposable
 {
     private CachedEntityQuery<ShapeComponent, TransformComponent>? _query;
+    private readonly List<(Entity Entity, ShapeComponent Shape, TransformComponent Transform)> _sortBuffer = new();
 
     public override int RenderOrder => SystemRenderOrder.Sprites;
 
@@ -20,7 +21,25 @@ public class ShapeRenderSystem : RenderSystemBase, IDisposable
             .OnlyEnabled()
             .Build();
 
-        foreach (var (_, shape, transform) in _query)
+        _sortBuffer.Clear();
+        foreach (var (entity, shape, transform) in _query)
+            _sortBuffer.Add((entity, shape, transform));
+
+        // Sort by (Layer, OrderInLayer, Entity.Id) so draw order is deterministic regardless
+        // of the underlying component pool's (dictionary-based) enumeration order. Entity.Id
+        // is a stable tiebreaker, mirroring SpriteComponent's Layer/OrderInLayer semantics.
+        _sortBuffer.Sort(static (a, b) =>
+        {
+            int layerCompare = a.Shape.Layer.CompareTo(b.Shape.Layer);
+            if (layerCompare != 0) return layerCompare;
+
+            int orderCompare = a.Shape.OrderInLayer.CompareTo(b.Shape.OrderInLayer);
+            if (orderCompare != 0) return orderCompare;
+
+            return a.Entity.Id.CompareTo(b.Entity.Id);
+        });
+
+        foreach (var (_, shape, transform) in _sortBuffer)
         {
             var pos = transform.Position;
 

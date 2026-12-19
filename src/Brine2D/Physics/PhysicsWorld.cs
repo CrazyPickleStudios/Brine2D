@@ -219,7 +219,11 @@ public sealed unsafe class PhysicsWorld : IDisposable
 
         try
         {
-            _worldId = B2.CreateWorld(&worldDef);
+            // Box2D claims a slot in a global world table without locking.
+            lock (Lock)
+            {
+                _worldId = B2.CreateWorld(&worldDef);
+            }
         }
         catch
         {
@@ -234,6 +238,8 @@ public sealed unsafe class PhysicsWorld : IDisposable
             }
             throw;
         }
+
+        RebuildPreSolve();
     }
 
     internal B2.WorldId WorldId
@@ -3473,9 +3479,13 @@ PhysicsQueryFilter? filter, bool deduplicate, out bool wasTruncated)
         var sys = _systemPreSolveFilter;
         var usr = _preSolveFilter;
 
+        // Shapes are created with pre-solve events enabled, and Box2D 3.1 calls the world's
+        // pre-solve callback from continuous collision without a null check, so a callback
+        // must always be installed.
         if (sys == null && usr == null)
         {
-            B2.WorldSetPreSolveCallback(_worldId, null, null);
+            delegate* unmanaged<B2.ShapeId, B2.ShapeId, B2.Manifold*, void*, byte> passThroughCb = &PassThroughPreSolveCallback;
+            B2.WorldSetPreSolveCallback(_worldId, (delegate* unmanaged<B2.ShapeId, B2.ShapeId, B2.Manifold*, void*, bool>)passThroughCb, null);
             return;
         }
 
@@ -3832,6 +3842,11 @@ PhysicsQueryFilter? filter, bool deduplicate, out bool wasTruncated)
         return Vector2.Normalize(direction);
     }
 
+    [ExcludeFromCodeCoverage(Justification = "Called by Box2D native side.")]
+    [UnmanagedCallersOnly]
+    private static byte PassThroughPreSolveCallback(B2.ShapeId shapeIdA, B2.ShapeId shapeIdB, B2.Manifold* manifold, void* context)
+        => 1;
+
     [ExcludeFromCodeCoverage(Justification = "Called by Box2D native side; coverage tooling cannot trace native→managed transitions.")]
     [UnmanagedCallersOnly]
     private static byte PreSolveCallback(B2.ShapeId shapeIdA, B2.ShapeId shapeIdB, B2.Manifold* manifold, void* context)
@@ -4055,30 +4070,17 @@ PhysicsQueryFilter? filter, bool deduplicate, out bool wasTruncated)
         if (_preSolveHandle.IsAllocated)
             _preSolveHandle.Free();
 
-        if (B2.WorldIsValid(_worldId))
-            B2.DestroyWorld(_worldId);
-
         lock (Lock)
         {
+            if (B2.WorldIsValid(_worldId))
+                B2.DestroyWorld(_worldId);
+
             _instanceCount--;
             if (_instanceCount <= 0)
             {
                 _instanceCount = 0;
                 _lockedPixelsPerMeter = null;
             }
-        }
-    }
-
-    /// <summary>
-    /// Resets the process-wide <see cref="B2.SetLengthUnitsPerMeter"/> lock.
-    /// Intended for use in unit tests only — do not call in production code.
-    /// </summary>
-    internal static void ResetForTesting()
-    {
-        lock (Lock)
-        {
-            _lockedPixelsPerMeter = null;
-            _instanceCount = 0;
         }
     }
 }

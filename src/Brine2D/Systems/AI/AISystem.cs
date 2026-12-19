@@ -20,6 +20,16 @@ public class AISystem : UpdateSystemBase
     private readonly Random _random = new();
     private CachedEntityQuery<AIControllerComponent>? _aiQuery;
 
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            _aiQuery?.Dispose();
+            _aiQuery = null;
+        }
+        base.Dispose(disposing);
+    }
+
     public override void Update(IEntityWorld world, GameTime gameTime)
     {
         _aiQuery ??= world.CreateCachedQuery<AIControllerComponent>().Build();

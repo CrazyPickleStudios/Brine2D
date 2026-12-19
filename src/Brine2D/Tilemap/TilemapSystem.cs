@@ -94,5 +94,7 @@ public sealed class TilemapSystem : IUpdateSystem, IRenderSystem, IDisposable
         _cts.Dispose();
         _renderer.UnloadAll(_textureLoader);
         _renderer.Dispose();
+        _query?.Dispose();
+        _query = null;
     }
 }

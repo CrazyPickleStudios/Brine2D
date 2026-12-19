@@ -18,6 +18,5 @@ public abstract class PhysicsTestBase : TestBase, IDisposable
     public virtual void Dispose()
     {
         PhysicsWorld.Dispose();
-        PhysicsWorld.ResetForTesting();
     }
 }

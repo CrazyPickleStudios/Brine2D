@@ -191,6 +191,35 @@ public class DeferredListTests
 
     #endregion
 
+    #region HasPendingAdds Property
+
+    [Fact]
+    public void HasPendingAdds_PendingAdd_ReturnsTrueUntilProcessed()
+    {
+        var list = new DeferredList<string>();
+        Assert.False(list.HasPendingAdds);
+
+        list.Add("Item1");
+        Assert.True(list.HasPendingAdds);
+
+        list.ProcessChanges();
+        Assert.False(list.HasPendingAdds);
+    }
+
+    [Fact]
+    public void HasPendingAdds_PendingRemovalOnly_ReturnsFalse()
+    {
+        var list = new DeferredList<string>();
+        list.Add("Item1");
+        list.ProcessChanges();
+
+        list.Remove("Item1");
+
+        Assert.False(list.HasPendingAdds);
+    }
+
+    #endregion
+
     #region HasPendingChanges Property
 
     [Fact]

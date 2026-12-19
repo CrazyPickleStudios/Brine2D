@@ -25,6 +25,16 @@ public sealed class BuoyancySystem : FixedUpdateSystemBase
         _physicsWorld = physicsWorld;
     }
 
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            _query?.Dispose();
+            _query = null;
+        }
+        base.Dispose(disposing);
+    }
+
     public override int FixedUpdateOrder => SystemFixedUpdateOrder.PrePhysics;
 
     public override void FixedUpdate(IEntityWorld world, GameTime fixedTime)

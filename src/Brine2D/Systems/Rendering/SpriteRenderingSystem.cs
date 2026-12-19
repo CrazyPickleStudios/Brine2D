@@ -221,12 +221,19 @@ public class SpriteRenderingSystem : RenderSystemBase
     /// <summary>
     /// Disposes all cached textures.
     /// </summary>
-    public void Dispose()
+    protected override void Dispose(bool disposing)
     {
-        foreach (var texture in _textureCache.Values)
+        if (disposing)
         {
-            _textureLoader.UnloadTexture(texture);
+            _spriteQuery?.Dispose();
+            _spriteQuery = null;
+
+            foreach (var texture in _textureCache.Values)
+            {
+                _textureLoader.UnloadTexture(texture);
+            }
+            _textureCache.Clear();
         }
-        _textureCache.Clear();
+        base.Dispose(disposing);
     }
 }

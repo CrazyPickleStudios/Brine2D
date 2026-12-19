@@ -1,6 +1,7 @@
 using Brine2D.Animation;
 using Brine2D.Rendering;
 using Brine2D.Rendering.TextureAtlas;
+using Brine2D.Threading;
 using Microsoft.Extensions.Logging;
 using System.Runtime.InteropServices;
 using Brine2D.Core;
@@ -15,6 +16,7 @@ public sealed class TextureAtlasBuilder : ITextureAtlasBuilder
 {
     private readonly ITextureLoader _textureLoader;
     private readonly ITextureContext _textureContext;
+    private readonly IMainThreadDispatcher _mainThreadDispatcher;
     private readonly ILogger<TextureAtlasBuilder> _logger;
     private readonly ILogger<TextureAtlas> _atlasLogger;
     private readonly ILogger<TextureAtlasCollection> _collectionLogger;
@@ -32,6 +34,7 @@ public sealed class TextureAtlasBuilder : ITextureAtlasBuilder
     public TextureAtlasBuilder(
         ITextureLoader textureLoader,
         ITextureContext textureContext,
+        IMainThreadDispatcher mainThreadDispatcher,
         ILogger<TextureAtlasBuilder> logger,
         ILogger<TextureAtlas> atlasLogger,
         ILogger<TextureAtlasCollection> collectionLogger,
@@ -39,6 +42,7 @@ public sealed class TextureAtlasBuilder : ITextureAtlasBuilder
     {
         _textureLoader = textureLoader ?? throw new ArgumentNullException(nameof(textureLoader));
         _textureContext = textureContext ?? throw new ArgumentNullException(nameof(textureContext));
+        _mainThreadDispatcher = mainThreadDispatcher ?? throw new ArgumentNullException(nameof(mainThreadDispatcher));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _atlasLogger = atlasLogger ?? throw new ArgumentNullException(nameof(atlasLogger));
         _collectionLogger = collectionLogger ?? throw new ArgumentNullException(nameof(collectionLogger));
@@ -125,6 +129,8 @@ public sealed class TextureAtlasBuilder : ITextureAtlasBuilder
             throw new InvalidOperationException("Cannot build atlas: no textures added");
         }
 
+        ValidateUniqueNames();
+
         _logger.LogInformation("Building texture atlas collection '{AtlasName}' with {Count} textures", 
             _atlasName, _textures.Count);
 
@@ -157,6 +163,8 @@ public sealed class TextureAtlasBuilder : ITextureAtlasBuilder
             {
                 throw new InvalidOperationException("No textures were loaded successfully");
             }
+
+            ValidateTextureSizes(loadedTextures);
 
             // Create collection
             var collection = new TextureAtlasCollection(_atlasName, _collectionLogger);
@@ -225,27 +233,25 @@ public sealed class TextureAtlasBuilder : ITextureAtlasBuilder
             int width = texture.Width + _padding * 2;
             int height = texture.Height + _padding * 2;
 
-            // Check if we need to move to the next row
+            // Move to the next row when this texture doesn't fit on the current one
             if (currentX + width > _maxWidth)
             {
                 currentX = _padding;
                 currentY += rowHeight;
                 rowHeight = 0;
+            }
 
-                // Check if we've exceeded max height - stop packing this atlas
-                if (currentY + height > _maxHeight)
-                {
-                    break; // This texture and remaining ones go to next atlas
-                }
+            // This texture and the remaining ones go to the next atlas
+            if (currentX + width > _maxWidth || currentY + height > _maxHeight)
+            {
+                break;
             }
 
             // Place texture
             packedRegions.Add(new PackedRegion(
-                texture.Name,
+                texture,
                 currentX,
-                currentY,
-                texture.Width,
-                texture.Height));
+                currentY));
 
             // Update position
             currentX += width;
@@ -280,10 +286,17 @@ public sealed class TextureAtlasBuilder : ITextureAtlasBuilder
             // Blit textures
             foreach (var region in packedRegions)
             {
-                var loaded = textures.First(t => t.Name == region.Name);
+                var loaded = region.Source;
                 
                 var srcRect = new SDL3.SDL.Rect { X = 0, Y = 0, W = loaded.Width, H = loaded.Height };
                 var dstRect = new SDL3.SDL.Rect { X = region.X, Y = region.Y, W = region.Width, H = region.Height };
+
+                // Copy pixels verbatim. The default blend mode multiplies color by alpha onto the
+                // transparent canvas, which darkens soft edges once the atlas is alpha-blended again.
+                if (!SDL3.SDL.SetSurfaceBlendMode(loaded.Surface, SDL3.SDL.BlendMode.None))
+                {
+                    _logger.LogWarning("Failed to disable blending for texture '{Name}': {Error}", region.Name, SDL3.SDL.GetError());
+                }
 
                 if (!SDL3.SDL.BlitSurface(loaded.Surface, ref srcRect, atlasSurface, ref dstRect))
                 {
@@ -294,9 +307,12 @@ public sealed class TextureAtlasBuilder : ITextureAtlasBuilder
                     ExtrudeRegion(atlasSurface, region.X, region.Y, region.Width, region.Height, _extrude);
             }
 
-            // Create GPU texture
-            var atlasTexture = _textureContext.CreateTextureFromSurface(atlasSurface, atlasWidth, atlasHeight, _scaleMode);
-            
+            // Create GPU texture on the main thread, like SDL3TextureLoader. The surface is destroyed
+            // in the finally block below, so the upload must finish before this method returns.
+            ITexture atlasTexture = null!;
+            await _mainThreadDispatcher.RunOnMainThreadAsync(
+                () => atlasTexture = _textureContext.CreateTextureFromSurface(atlasSurface, atlasWidth, atlasHeight, _scaleMode),
+                CancellationToken.None);
             // Create atlas object
             var atlas = new TextureAtlas(atlasName, atlasTexture, _atlasLogger);
 
@@ -322,6 +338,35 @@ public sealed class TextureAtlasBuilder : ITextureAtlasBuilder
         return this;
     }
 
+    private void ValidateUniqueNames()
+    {
+        var seen = new Dictionary<string, string>(StringComparer.Ordinal);
+
+        foreach (var entry in _textures)
+        {
+            if (!seen.TryAdd(entry.Name, entry.Path))
+            {
+                throw new InvalidOperationException(
+                    $"Cannot build atlas: the name '{entry.Name}' is used by both '{seen[entry.Name]}' and '{entry.Path}'. " +
+                    "Pass a unique name to AddTexture so each region can be looked up.");
+            }
+        }
+    }
+
+    private void ValidateTextureSizes(List<LoadedTexture> textures)
+    {
+        foreach (var texture in textures)
+        {
+            // Same space the packer reserves for a texture that sits alone in an atlas
+            if (texture.Width + _padding * 3 > _maxWidth || texture.Height + _padding * 3 > _maxHeight)
+            {
+                throw new InvalidOperationException(
+                    $"Texture '{texture.Name}' ({texture.Width}x{texture.Height}) is too large for atlas " +
+                    $"(max size: {_maxWidth}x{_maxHeight}, padding: {_padding}).");
+            }
+        }
+    }
+
     /// <summary>
     /// Loads a texture file to an SDL surface (without creating GPU texture).
     /// </summary>
@@ -336,77 +381,6 @@ public sealed class TextureAtlasBuilder : ITextureAtlasBuilder
             }
             return surface;
         }, cancellationToken);
-    }
-
-    /// <summary>
-    /// Packs textures using a shelf-packing algorithm.
-    /// Simple and efficient for sprite-based games.
-    /// </summary>
-    private List<PackedRegion> PackTextures(List<LoadedTexture> textures, out int atlasWidth, out int atlasHeight)
-    {
-        // Sort textures by height (descending) for better packing
-        var sortedTextures = textures.OrderByDescending(t => t.Height).ThenByDescending(t => t.Width).ToList();
-
-        var packed = new List<PackedRegion>();
-        int currentX = _padding;
-        int currentY = _padding;
-        int rowHeight = 0;
-        int maxWidth = 0;
-        int maxHeight = 0;
-
-        foreach (var texture in sortedTextures)
-        {
-            int width = texture.Width + _padding * 2;
-            int height = texture.Height + _padding * 2;
-
-            // Check if we need to move to the next row
-            if (currentX + width > _maxWidth)
-            {
-                currentX = _padding;
-                currentY += rowHeight;
-                rowHeight = 0;
-
-                // Check if we've exceeded max height
-                if (currentY + height > _maxHeight)
-                {
-                    throw new InvalidOperationException(
-                        $"Textures don't fit in atlas (max size: {_maxWidth}x{_maxHeight}). " +
-                        "Consider increasing max size or splitting into multiple atlases.");
-                }
-            }
-
-            // Place texture
-            packed.Add(new PackedRegion(
-                texture.Name,
-                currentX,
-                currentY,
-                texture.Width,
-                texture.Height));
-
-            // Update position
-            currentX += width;
-            rowHeight = Math.Max(rowHeight, height);
-
-            // Track actual used dimensions
-            maxWidth = Math.Max(maxWidth, currentX);
-            maxHeight = Math.Max(maxHeight, currentY + height);
-        }
-
-        // Apply power-of-two if requested
-        if (_usePowerOfTwo)
-        {
-            atlasWidth = NextPowerOfTwo(maxWidth);
-            atlasHeight = NextPowerOfTwo(maxHeight);
-        }
-        else
-        {
-            atlasWidth = maxWidth;
-            atlasHeight = maxHeight;
-        }
-
-        _logger.LogDebug("Packed {Count} textures into {Width}x{Height} atlas", textures.Count, atlasWidth, atlasHeight);
-
-        return packed;
     }
 
     /// <summary>
@@ -505,5 +479,10 @@ public sealed class TextureAtlasBuilder : ITextureAtlasBuilder
 
     private record TextureEntry(string Path, string Name);
     private record LoadedTexture(string Name, nint Surface, int Width, int Height);
-    private record PackedRegion(string Name, int X, int Y, int Width, int Height);
+    private record PackedRegion(LoadedTexture Source, int X, int Y)
+    {
+        public string Name => Source.Name;
+        public int Width => Source.Width;
+        public int Height => Source.Height;
+    }
 }

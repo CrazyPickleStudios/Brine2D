@@ -430,6 +430,11 @@ public sealed unsafe class Box2DPhysicsSystem : FixedUpdateSystemBase, IDisposab
 
                 if (collider.IsTeleporting)
                 {
+                    // Kinematic velocity is derived from the transform delta, so the velocity
+                    // from before the teleport is stale and would carry the body one step past
+                    // the teleport target for the rest of its life.
+                    B2.BodySetLinearVelocity(collider.BodyId, default);
+                    B2.BodySetAngularVelocity(collider.BodyId, 0f);
                     _prevKinematicPositions[collider.BodyId.index1] = pos;
                     _prevKinematicRotations[collider.BodyId.index1] = rot;
                     collider.IsTeleporting = false;

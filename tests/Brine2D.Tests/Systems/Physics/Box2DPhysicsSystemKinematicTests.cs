@@ -1,4 +1,5 @@
 using System.Numerics;
+using Box2D.NET.Bindings;
 using Brine2D.ECS;
 using Brine2D.ECS.Components;
 using Brine2D.Physics;
@@ -8,6 +9,46 @@ namespace Brine2D.Tests.Systems.Physics;
 
 public class Box2DPhysicsSystemKinematicTests : PhysicsTestBase
 {
+    [Fact]
+    public void KinematicBody_AfterTeleportWhileMoving_BodyStaysAtTransformPosition()
+    {
+        var world = CreateTestWorld();
+        var system = new Box2DPhysicsSystem(PhysicsWorld);
+
+        var entity = world.CreateEntity()
+            .AddComponent<TransformComponent>(t => t.LocalPosition = new Vector2(0f, 0f))
+            .AddComponent<PhysicsBodyComponent>(c =>
+            {
+                c.Shape = new CircleShape(10f);
+                c.BodyType = PhysicsBodyType.Kinematic;
+            });
+        world.Flush();
+
+        var transform = entity.GetComponent<TransformComponent>()!;
+        var body = entity.GetComponent<PhysicsBodyComponent>()!;
+        var step = new Vector2(5f, 0f);
+
+        system.FixedUpdate(world, FixedTime);
+        for (int i = 0; i < 5; i++)
+        {
+            transform.Position += step;
+            system.FixedUpdate(world, FixedTime);
+        }
+
+        body.Teleport(new Vector2(-300f, 0f));
+        system.FixedUpdate(world, FixedTime);
+
+        for (int i = 0; i < 5; i++)
+        {
+            transform.Position += step;
+            system.FixedUpdate(world, FixedTime);
+        }
+
+        var bodyPosition = B2.BodyGetPosition(body.BodyId);
+        Assert.Equal(transform.Position.X, bodyPosition.x, 0.01f);
+        Assert.Equal(transform.Position.Y, bodyPosition.y, 0.01f);
+    }
+
     [Fact]
     public void KinematicBody_AfterSimulationDisableAndReEnable_HasZeroLinearVelocity()
     {

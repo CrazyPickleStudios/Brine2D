@@ -35,6 +35,7 @@ internal sealed class SceneManager : ISceneManager, ISceneLoop, IAsyncDisposable
     [
         (typeof(AnimationSystem),       static w => w.AddSystem<AnimationSystem>()),
         (typeof(SpriteRenderingSystem), static w => w.AddSystem<SpriteRenderingSystem>()),
+        (typeof(ShapeRenderSystem),     static w => w.AddSystem<ShapeRenderSystem>()),
         (typeof(ParticleSystem),        static w => w.AddSystem<ParticleSystem>()),
         (typeof(Box2DPhysicsSystem),    static w => w.AddSystem<Box2DPhysicsSystem>()),
         (typeof(AudioSystem),           static w => w.AddSystem<AudioSystem>()),
@@ -776,6 +777,7 @@ internal sealed class SceneManager : ISceneManager, ISceneLoop, IAsyncDisposable
     {
         var camera = scope.ServiceProvider.GetRequiredService<ICamera>();
         _cameraManager.RegisterCamera(ICameraManager.MainCameraName, camera);
+        _services.Renderer.Camera = camera;
     }
 
     private void SetupSceneBase(SceneBase scene)

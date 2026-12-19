@@ -112,9 +112,11 @@ public class UITextInput : IUIComponent, IAnchoredUIComponent
     public bool IsPassword { get; set; } = false;
 
     /// <summary>
-    /// Character used to mask text when <see cref="IsPassword"/> is true. Defaults to '●'.
+    /// Character used to mask text when <see cref="IsPassword"/> is true. Defaults to '*'.
+    /// Must be an ASCII printable character (32-126) since the font atlas only pre-renders
+    /// glyphs in that range; non-ASCII mask characters will render as blank/missing glyphs.
     /// </summary>
-    public char MaskChar { get; set; } = '●';
+    public char MaskChar { get; set; } = '*';
 
     /// <summary>
     /// When true, the field displays its text but rejects all edits.
@@ -659,8 +661,9 @@ public class UITextInput : IUIComponent, IAnchoredUIComponent
             else if (_cursorPosition > 0)
             {
                 PushUndoState();
+                int newCursor = _cursorPosition - 1;
                 Text = Text.Remove(_cursorPosition - 1, 1);
-                _cursorPosition--;
+                _cursorPosition = newCursor;
                 OnTextChanged?.Invoke(Text);
             }
             return;

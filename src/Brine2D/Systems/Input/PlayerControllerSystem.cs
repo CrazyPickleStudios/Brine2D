@@ -17,6 +17,16 @@ public class PlayerControllerSystem : UpdateSystemBase
     private readonly IInputContext _input;
     private CachedEntityQuery<PlayerControllerComponent>? _playerQuery;
 
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            _playerQuery?.Dispose();
+            _playerQuery = null;
+        }
+        base.Dispose(disposing);
+    }
+
     /// <summary>
     /// Default key bindings used when <see cref="PlayerControllerComponent.ActionMap"/> is null.
     /// </summary>

@@ -47,6 +47,9 @@ internal class DeferredList<T>
     /// <summary>Gets the current count (excluding pending changes).</summary>
     public int Count => _items.Count;
 
+    /// <summary>Gets whether there are pending additions.</summary>
+    public bool HasPendingAdds => _itemsToAdd.Count > 0;
+
     /// <summary>Gets whether there are pending changes.</summary>
     public bool HasPendingChanges => _itemsToAdd.Count > 0 || _pending.Count > 0;
 

@@ -5,7 +5,10 @@ using Brine2D.Rendering;
 namespace Brine2D.UI;
 
 /// <summary>
-/// Scrollable container for UI components that exceed visible area.
+/// Scrollable container for UI components that exceed visible area. By default
+/// (<see cref="AutoFitContent"/> = <c>true</c>), <see cref="ContentWidth"/> and
+/// <see cref="ContentHeight"/> automatically expand to fit added children, so scrolling
+/// works out of the box without any manual sizing.
 /// </summary>
 public class UIScrollView : IUIComponent, IAnchoredUIComponent
 {
@@ -25,12 +28,16 @@ public class UIScrollView : IUIComponent, IAnchoredUIComponent
     public Vector2 AnchorOffset { get; set; }
 
     /// <summary>
-    /// Total content height (can be larger than Size.Y for scrolling).
+    /// Total content height (can be larger than Size.Y for scrolling). Automatically kept in
+    /// sync with added/removed children when <see cref="AutoFitContent"/> is <c>true</c> (the
+    /// default); set manually only when <see cref="AutoFitContent"/> is <c>false</c>.
     /// </summary>
     public float ContentHeight { get; set; }
 
     /// <summary>
-    /// Total content width (can be larger than Size.X for horizontal scrolling).
+    /// Total content width (can be larger than Size.X for horizontal scrolling). Automatically
+    /// kept in sync with added/removed children when <see cref="AutoFitContent"/> is <c>true</c>
+    /// (the default); set manually only when <see cref="AutoFitContent"/> is <c>false</c>.
     /// </summary>
     public float ContentWidth { get; set; }
 
@@ -250,12 +257,14 @@ public class UIScrollView : IUIComponent, IAnchoredUIComponent
     }
 
     /// <summary>
-    /// When <c>true</c>, <see cref="ContentHeight"/> and <see cref="ContentWidth"/> are
-    /// automatically recalculated via <see cref="FitContentToChildren"/> every time a child
-    /// is added or removed. This is the recommended setting for dynamic lists.
-    /// Defaults to <c>false</c> to preserve the previous manual behaviour.
+    /// When <c>true</c> (the default), <see cref="ContentHeight"/> and <see cref="ContentWidth"/>
+    /// are automatically recalculated every time a child is added or removed, based on each
+    /// child's <see cref="IUIComponent.Position"/> and <see cref="IUIComponent.Size"/>. Set to
+    /// <c>false</c> if you want to manage <see cref="ContentHeight"/>/<see cref="ContentWidth"/>
+    /// manually (e.g. for a virtualized list where children aren't laid out at their final
+    /// scrolled positions).
     /// </summary>
-    public bool AutoFitContent { get; set; } = false;
+    public bool AutoFitContent { get; set; } = true;
 
     /// <summary>
     /// Adds a child component to the scroll view.
@@ -268,12 +277,58 @@ public class UIScrollView : IUIComponent, IAnchoredUIComponent
     /// views; use a list-box pattern (e.g. a <see cref="UIScrollView"/> containing
     /// <see cref="UIButton"/> rows) instead.
     /// </remarks>
+    /// <remarks>
+    /// When <see cref="AutoFitContent"/> is <c>true</c>, this grows <see cref="ContentWidth"/>/
+    /// <see cref="ContentHeight"/> in O(1) by comparing only the new child against the current
+    /// bounds. When adding many children at once, prefer <see cref="AddChildren"/> to avoid
+    /// re-clamping <see cref="ScrollOffset"/> on every single add.
+    /// </remarks>
     public void AddChild(IUIComponent child)
     {
         _children.Add(child);
         UICanvas.PropagateScreenSize(child, LastKnownScreenSize);
         if (AutoFitContent)
+            GrowContentToFit(child);
+    }
+
+    /// <summary>
+    /// Adds multiple child components in one batch. Equivalent to calling <see cref="AddChild"/>
+    /// for each item, but only recalculates content bounds once at the end, avoiding an O(n^2)
+    /// cost when <see cref="AutoFitContent"/> is <c>true</c> and many children are added at once.
+    /// </summary>
+    public void AddChildren(IEnumerable<IUIComponent> children)
+    {
+        ArgumentNullException.ThrowIfNull(children);
+
+        bool added = false;
+        foreach (var child in children)
+        {
+            added = true;
+            _children.Add(child);
+            UICanvas.PropagateScreenSize(child, LastKnownScreenSize);
+        }
+
+        if (added && AutoFitContent)
             FitContentToChildren();
+    }
+
+    /// <summary>
+    /// Grows <see cref="ContentWidth"/>/<see cref="ContentHeight"/> (if needed) to include
+    /// <paramref name="child"/>, without rescanning the other children. Used by <see cref="AddChild"/>
+    /// to keep single adds O(1).
+    /// </summary>
+    private void GrowContentToFit(IUIComponent child)
+    {
+        var newWidth = Math.Max(ContentWidth, child.Position.X + child.Size.X);
+        var newHeight = Math.Max(ContentHeight, child.Position.Y + child.Size.Y);
+        if (newWidth == ContentWidth && newHeight == ContentHeight)
+            return;
+
+        ContentWidth = newWidth;
+        ContentHeight = newHeight;
+        // Re-clamp the scroll offset through the property setter so it stays within
+        // the new content bounds and OnScrollChanged fires if the position changed.
+        ScrollOffset = _scrollOffset;
     }
 
     /// <summary>
@@ -297,9 +352,15 @@ public class UIScrollView : IUIComponent, IAnchoredUIComponent
     }
 
     /// <summary>
-    /// Expands <see cref="ContentHeight"/> and <see cref="ContentWidth"/> to fit all current
-    /// children based on their <see cref="IUIComponent.Position"/> and <see cref="IUIComponent.Size"/>.
-    /// Call this after finishing layout so scrolling bounds are set correctly.
+    /// Recomputes <see cref="ContentHeight"/> and <see cref="ContentWidth"/> from scratch by
+    /// scanning all current children based on their <see cref="IUIComponent.Position"/> and
+    /// <see cref="IUIComponent.Size"/>. This is an O(n) rescan; when <see cref="AutoFitContent"/>
+    /// is <c>true</c>, <see cref="AddChild"/> avoids calling this directly (it grows the bounds
+    /// in O(1) instead), while <see cref="RemoveChild"/>, <see cref="ClearChildren"/>, and
+    /// <see cref="AddChildren"/> call it once as needed. Call this manually after repositioning
+    /// children directly (e.g. after changing a child's <see cref="IUIComponent.Position"/> or
+    /// <see cref="IUIComponent.Size"/> post-add) so scrolling bounds stay correct, or at any time
+    /// when <see cref="AutoFitContent"/> is <c>false</c>.
     /// </summary>
     public void FitContentToChildren()
     {

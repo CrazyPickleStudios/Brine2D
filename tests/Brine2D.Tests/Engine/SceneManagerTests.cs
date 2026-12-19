@@ -119,22 +119,40 @@ public class SceneManagerTests : TestBase
         Assert.IsType<RecoveryScene>(manager.CurrentScene);
     }
 
+    [Fact]
+    public async Task LoadInitialScene_AssignsSceneCamera_ToRendererCamera()
+    {
+        var renderer = Substitute.For<IRenderer>();
+        var cameraManager = Substitute.For<ICameraManager>();
+        await using var manager = CreateManager(
+            CreateScopeFactory(typeof(SimpleScene)),
+            renderer: renderer,
+            cameraManager: cameraManager);
+
+        await manager.LoadInitialSceneAsync<SimpleScene>(null, CancellationToken.None);
+
+        cameraManager.Received(1).RegisterCamera(ICameraManager.MainCameraName, Arg.Any<ICamera>());
+        renderer.Received(1).Camera = Arg.Any<ICamera>();
+    }
+
     private SceneManager CreateManager(
         IServiceScopeFactory scopeFactory,
         IMainThreadDispatcher? dispatcher = null,
         FallbackSceneConfiguration? fallback = null,
-        SceneWorldConfiguration? worldConfig = null) =>
+        SceneWorldConfiguration? worldConfig = null,
+        IRenderer? renderer = null,
+        ICameraManager? cameraManager = null) =>
         new(
             logger: NullLogger<SceneManager>.Instance,
             scopeFactory: scopeFactory,
             mainThreadDispatcher: dispatcher ?? CreateInlineDispatcher(),
             services: new SceneFrameworkServices(
             NullLoggerFactory.Instance,
-            Substitute.For<IRenderer>(),
+            renderer ?? Substitute.For<IRenderer>(),
             Substitute.For<IInputContext>(),
             Substitute.For<IAudioPlayer>(),
             Substitute.For<IGameContext>()),
-            cameraManager: Substitute.For<ICameraManager>(),
+            cameraManager: cameraManager ?? Substitute.For<ICameraManager>(),
             options: new Brine2DOptions { LoadingScreenMinimumDisplayMs = 0 },
             sceneWorldConfig: worldConfig ?? ExcludeAllDefaultSystems(),
             fallbackSceneConfig: fallback);
