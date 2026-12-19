@@ -210,4 +210,82 @@ public class ShapeRenderSystemTests : TestBase
         renderer.Received(1).DrawCircleFilled(
             Arg.Any<Vector2>(), Arg.Any<float>(), Arg.Any<Color>());
     }
+
+    [Fact]
+    public void Render_HigherLayer_DrawnAfterLowerLayer()
+    {
+        var world = CreateTestWorld();
+        var renderer = Substitute.For<IRenderer>();
+
+        // Add the higher-layer shape first so creation order alone cannot explain correct draw order.
+        world.CreateEntity()
+            .AddComponent<TransformComponent>()
+            .AddComponent<RectangleShapeComponent>(s =>
+            {
+                s.Width = 10f;
+                s.Height = 10f;
+                s.FillColor = Color.Green;
+                s.Layer = 1;
+            });
+        world.CreateEntity()
+            .AddComponent<TransformComponent>()
+            .AddComponent<RectangleShapeComponent>(s =>
+            {
+                s.Width = 10f;
+                s.Height = 10f;
+                s.FillColor = Color.Black;
+                s.Layer = 0;
+            });
+        world.Flush();
+
+        var system = new ShapeRenderSystem();
+        system.Render(world, renderer, default);
+
+        Received.InOrder(() =>
+        {
+            renderer.DrawRectangleFilled(
+                Arg.Any<float>(), Arg.Any<float>(), Arg.Any<float>(), Arg.Any<float>(), Color.Black);
+            renderer.DrawRectangleFilled(
+                Arg.Any<float>(), Arg.Any<float>(), Arg.Any<float>(), Arg.Any<float>(), Color.Green);
+        });
+    }
+
+    [Fact]
+    public void Render_SameLayer_HigherOrderInLayer_DrawnAfter()
+    {
+        var world = CreateTestWorld();
+        var renderer = Substitute.For<IRenderer>();
+
+        // Add the higher-order shape first so creation order alone cannot explain correct draw order.
+        world.CreateEntity()
+            .AddComponent<TransformComponent>()
+            .AddComponent<RectangleShapeComponent>(s =>
+            {
+                s.Width = 10f;
+                s.Height = 10f;
+                s.FillColor = Color.Green;
+                s.OrderInLayer = 1;
+            });
+        world.CreateEntity()
+            .AddComponent<TransformComponent>()
+            .AddComponent<RectangleShapeComponent>(s =>
+            {
+                s.Width = 10f;
+                s.Height = 10f;
+                s.FillColor = Color.Black;
+                s.OrderInLayer = 0;
+            });
+        world.Flush();
+
+        var system = new ShapeRenderSystem();
+        system.Render(world, renderer, default);
+
+        Received.InOrder(() =>
+        {
+            renderer.DrawRectangleFilled(
+                Arg.Any<float>(), Arg.Any<float>(), Arg.Any<float>(), Arg.Any<float>(), Color.Black);
+            renderer.DrawRectangleFilled(
+                Arg.Any<float>(), Arg.Any<float>(), Arg.Any<float>(), Arg.Any<float>(), Color.Green);
+        });
+    }
 }

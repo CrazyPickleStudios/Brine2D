@@ -1142,6 +1142,40 @@ public class EntityWorldTests : TestBase
         Assert.Equal(1, system.StartCallCount);
     }
 
+    [Fact]
+    public void Render_SystemAddedAfterRenderOnlyCommittedSystems_IsSortedOnceCommitted()
+    {
+        var world = CreateTestWorld();
+        var log = new List<string>();
+        var gt = new GameTime(TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1.0 / 60));
+        var renderer = Substitute.For<IRenderer>();
+
+        world.AddSystem(new ForegroundOrderedRenderSystem(log));
+        world.Flush();
+
+        // Added like a scene's OnEnter does: pending until the first Update commits it.
+        world.AddSystem(new BackgroundOrderedRenderSystem(log));
+        world.Render(renderer, gt);
+        log.Clear();
+
+        world.Update(gt);
+        world.Render(renderer, gt);
+
+        Assert.Equal(["Background", "Foreground"], log);
+    }
+
+    private sealed class BackgroundOrderedRenderSystem(List<string> log) : RenderSystemBase
+    {
+        public override int RenderOrder => SystemRenderOrder.Background;
+        public override void Render(IEntityWorld world, IRenderer renderer, GameTime gameTime) => log.Add("Background");
+    }
+
+    private sealed class ForegroundOrderedRenderSystem(List<string> log) : RenderSystemBase
+    {
+        public override int RenderOrder => SystemRenderOrder.Sprites + 100;
+        public override void Render(IEntityWorld world, IRenderer renderer, GameTime gameTime) => log.Add("Foreground");
+    }
+
     private class StartTrackingRenderBehavior : Behavior
     {
         public bool StartCalled { get; private set; }

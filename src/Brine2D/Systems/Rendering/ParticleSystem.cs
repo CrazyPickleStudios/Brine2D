@@ -118,6 +118,9 @@ public class ParticleSystem : IUpdateSystem, IRenderSystem, IDisposable
         _activeSubEmitters.Clear();
         _pendingSubEmits.Clear();
         _trailModeWarned.Clear();
+
+        _emitterQuery?.Dispose();
+        _emitterQuery = null;
     }
 
     /// <summary>

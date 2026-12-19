@@ -1529,10 +1529,11 @@ public class UICanvas : IInputLayer, IDisposable
     private void CycleFocusableWidgets(bool isReverse, IInputContext input)
     {
         var widgets = new List<IUIComponent>();
-        // Collect front-to-back (topmost/last-rendered first) so Tab order matches visual layering.
-        var ordered = InRenderOrder().ToList();
-        for (int i = ordered.Count - 1; i >= 0; i--)
-            CollectFocusableWidgets(ordered[i], widgets);
+        // Collect in add order so widgets with the default (tied) TabIndex cycle in the
+        // order they were added to the canvas, matching typical form layout expectations.
+        // Explicit TabIndex values still take priority via the stable sort below.
+        foreach (var component in _components)
+            CollectFocusableWidgets(component, widgets);
 
         if (widgets.Count == 0) return;
 

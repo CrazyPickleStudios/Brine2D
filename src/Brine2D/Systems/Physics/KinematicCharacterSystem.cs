@@ -40,6 +40,16 @@ public class KinematicCharacterSystem : FixedUpdateSystemBase
     private readonly List<ContactPair> _dynamicContactBuffer = [];
     private readonly HashSet<PhysicsBodyComponent> _probedBodies = new(ReferenceEqualityComparer.Instance);
 
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            _query?.Dispose();
+            _query = null;
+        }
+        base.Dispose(disposing);
+    }
+
     public KinematicCharacterSystem(PhysicsWorld physicsWorld, bool isPostStep, ILogger<KinematicCharacterSystem> logger)
     {
         _physicsWorld = physicsWorld;

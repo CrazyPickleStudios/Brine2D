@@ -1589,10 +1589,10 @@ public class UITests
     }
 
     [Fact]
-    public void UITextInput_IsPassword_DefaultMaskCharIsBullet()
+    public void UITextInput_IsPassword_DefaultMaskCharIsAsterisk()
     {
         var input = new UITextInput(Vector2.Zero, new Vector2(200f, 30f));
-        input.MaskChar.Should().Be('●');
+        input.MaskChar.Should().Be('*');
     }
 
     #endregion
@@ -1684,6 +1684,46 @@ public class UITests
         input.IsBackspacePressed().Returns(false);
         input.IsDeletePressed().Returns(false);
         input.IsReturnPressed().Returns(false);
+    }
+
+    #endregion
+
+    #region UITextInput — backspace/delete cursor position
+
+    [Fact]
+    public void UITextInput_Backspace_AtEndOfText_CursorEndsAtNewTextEnd()
+    {
+        var input = Substitute.For<IInputContext>();
+        var textInput = new UITextInput(Vector2.Zero, new Vector2(200f, 30f))
+        {
+            Text = "abc"
+        };
+        textInput.SetFocused(true, input);
+        textInput.CursorPosition = 3;
+
+        input.IsBackspacePressed().Returns(true);
+        textInput.HandleTextInput(input);
+
+        textInput.Text.Should().Be("ab");
+        textInput.CursorPosition.Should().Be(2);
+    }
+
+    [Fact]
+    public void UITextInput_Backspace_InMiddleOfText_CursorEndsBeforeRemovedChar()
+    {
+        var input = Substitute.For<IInputContext>();
+        var textInput = new UITextInput(Vector2.Zero, new Vector2(200f, 30f))
+        {
+            Text = "abc"
+        };
+        textInput.SetFocused(true, input);
+        textInput.CursorPosition = 2;
+
+        input.IsBackspacePressed().Returns(true);
+        textInput.HandleTextInput(input);
+
+        textInput.Text.Should().Be("ac");
+        textInput.CursorPosition.Should().Be(1);
     }
 
     #endregion
@@ -3678,6 +3718,53 @@ public class UIReviewFixTests
     #endregion
 
     #region UIScrollView – AutoFitContent
+
+    [Fact]
+    public void UIScrollView_AutoFitContent_DefaultsToTrue()
+    {
+        var sv = new UIScrollView(Vector2.Zero, new Vector2(200, 100));
+
+        sv.AutoFitContent.Should().BeTrue();
+    }
+
+    [Fact]
+    public void UIScrollView_DefaultAutoFitContent_ExpandsContentHeightOnAdd()
+    {
+        var sv = new UIScrollView(Vector2.Zero, new Vector2(200, 100));
+
+        sv.AddChild(new UIButton("B", new Vector2(0, 0), new Vector2(50, 300)));
+
+        sv.ContentHeight.Should().BeGreaterThanOrEqualTo(300f);
+    }
+
+    [Fact]
+    public void UIScrollView_AddChildren_Batch_UsesMaxBoundsAcrossAllChildren()
+    {
+        var sv = new UIScrollView(Vector2.Zero, new Vector2(200, 100));
+
+        sv.AddChildren(
+        [
+            new UIButton("A", new Vector2(0, 0), new Vector2(50, 150)),
+            new UIButton("B", new Vector2(0, 160), new Vector2(50, 100))
+        ]);
+
+        sv.ContentHeight.Should().BeGreaterThanOrEqualTo(260f);
+        sv.GetChildren().Should().HaveCount(2);
+    }
+
+    [Fact]
+    public void UIScrollView_AddChildren_WithAutoFitContentFalse_DoesNotUpdateContentSize()
+    {
+        var sv = new UIScrollView(Vector2.Zero, new Vector2(200, 100))
+        {
+            AutoFitContent = false,
+            ContentHeight = 100
+        };
+
+        sv.AddChildren([new UIButton("B", new Vector2(0, 0), new Vector2(50, 400))]);
+
+        sv.ContentHeight.Should().Be(100f);
+    }
 
     [Fact]
     public void UIScrollView_AutoFitContent_False_DoesNotUpdateContentSize()

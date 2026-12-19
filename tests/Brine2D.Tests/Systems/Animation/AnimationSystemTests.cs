@@ -1,5 +1,6 @@
 using Brine2D.Animation;
 using Brine2D.Core;
+using Brine2D.Rendering;
 using Brine2D.Systems.Animation;
 using Brine2D.Systems.Rendering;
 using FluentAssertions;
@@ -35,6 +36,47 @@ public class AnimationSystemTests : TestBase
 
         var entity = world.GetEntitiesWithComponent<AnimatorComponent>().First();
         entity.GetComponent<SpriteComponent>()!.SourceRect!.Value.X.Should().Be(16);
+    }
+
+    [Fact]
+    public void Update_TexturePathChanges_ClearsStaleTexture()
+    {
+        var world = CreateTestWorld();
+
+        var idleClip = new AnimationClip("idle") { TexturePath = "sprites/idle.png" };
+        idleClip.AddFrame(new SpriteFrame(new Rectangle(0, 0, 16, 16), 0.1f));
+
+        var runClip = new AnimationClip("run") { TexturePath = "sprites/run.png" };
+        runClip.AddFrame(new SpriteFrame(new Rectangle(0, 0, 16, 16), 0.1f));
+
+        world.CreateEntity()
+            .AddComponent<SpriteComponent>(s =>
+            {
+                s.TexturePath = "sprites/idle.png";
+                s.Texture = NSubstitute.Substitute.For<ITexture>();
+            })
+            .AddComponent<AnimatorComponent>(a =>
+            {
+                a.Animator.AddAnimation(idleClip);
+                a.Animator.AddAnimation(runClip);
+                a.Animator.Play("idle");
+            });
+
+        world.Flush();
+
+        var entity = world.GetEntitiesWithComponent<AnimatorComponent>().First();
+        var sprite = entity.GetComponent<SpriteComponent>()!;
+        var animComp = entity.GetComponent<AnimatorComponent>()!;
+        var system = new AnimationSystem();
+
+        system.Update(world, new GameTime(TimeSpan.Zero, TimeSpan.FromSeconds(0.016)));
+        sprite.Texture.Should().NotBeNull();
+
+        animComp.Animator.Play("run");
+        system.Update(world, new GameTime(TimeSpan.Zero, TimeSpan.FromSeconds(0.016)));
+
+        sprite.TexturePath.Should().Be("sprites/run.png");
+        sprite.Texture.Should().BeNull("the renderer must reload the new texture path instead of reusing the stale texture");
     }
 
     [Fact]

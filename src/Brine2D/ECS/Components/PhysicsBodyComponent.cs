@@ -1183,8 +1183,10 @@ public class PhysicsBodyComponent : Component
     /// <summary>
     /// Instantly moves this body to <paramref name="position"/> (and optionally sets its
     /// rotation) without triggering a full body rebuild. Linear and angular velocity are
-    /// preserved. For kinematic bodies the previous-position and previous-rotation records are
-    /// also reset, preventing a phantom velocity spike on the next fixed update.
+    /// preserved for dynamic bodies. For kinematic bodies, whose velocity is derived from
+    /// transform movement, velocity is zeroed for the teleport step and the previous-position
+    /// and previous-rotation records are reset, preventing a phantom velocity spike or a
+    /// one-step offset between the body and its transform.
     /// </summary>
     /// <remarks>
     /// The <see cref="TransformComponent"/> is always updated, even before the physics system

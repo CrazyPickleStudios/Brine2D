@@ -850,6 +850,11 @@ public sealed class AudioSystem : UpdateSystemBase, IDisposable
         _individuallyPausedTracks.Clear();
         _hasListenerPreviousPosition = false;
         _musicEntity = null;
+
+        _audioSourceQuery?.Dispose();
+        _audioSourceQuery = null;
+        _audioListenerQuery?.Dispose();
+        _audioListenerQuery = null;
     }
 
     private void AdvanceTrackFades(float deltaTime)

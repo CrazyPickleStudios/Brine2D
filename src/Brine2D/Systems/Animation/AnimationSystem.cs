@@ -42,6 +42,17 @@ public class AnimationSystem : UpdateSystemBase
     private CachedEntityQuery<AnimatorComponent>? _query;
     private IEntityWorld? _queryWorld;
 
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            _query?.Dispose();
+            _query = null;
+            _queryWorld = null;
+        }
+        base.Dispose(disposing);
+    }
+
     public override void Update(IEntityWorld world, GameTime gameTime)
     {
         if (_queryWorld != world)
@@ -223,8 +234,12 @@ public class AnimationSystem : UpdateSystemBase
         {
             var texturePath = frame.TexturePath ?? clip?.TexturePath;
             var texture = frame.Texture ?? clip?.Texture;
-            if (texturePath != null)
+            if (texturePath != null && texturePath != sprite.TexturePath)
+            {
                 sprite.TexturePath = texturePath;
+                if (texture == null)
+                    sprite.Texture = null;
+            }
             if (texture != null)
                 sprite.Texture = texture;
         }
@@ -266,8 +281,12 @@ public class AnimationSystem : UpdateSystemBase
         {
             var texturePath = frame.TexturePath ?? clip?.TexturePath;
             var texture = frame.Texture ?? clip?.Texture;
-            if (texturePath != null)
+            if (texturePath != null && texturePath != sprite.TexturePath)
+            {
                 sprite.TexturePath = texturePath;
+                if (texture == null)
+                    sprite.Texture = null;
+            }
             if (texture != null)
                 sprite.Texture = texture;
         }

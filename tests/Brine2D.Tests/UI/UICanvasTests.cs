@@ -1306,9 +1306,9 @@ public class UICanvasTests
         _input.IsKeyDown(Key.RightShift).Returns(false);
         canvas.ProcessKeyboardInput(_input, false);
 
-        // Tab order is front-to-back: input2 was added last so it is topmost and focused first.
-        input2.IsFocused.Should().BeTrue();
-        input1.IsFocused.Should().BeFalse();
+        // Tab order matches add order for widgets with the default (tied) TabIndex.
+        input1.IsFocused.Should().BeTrue();
+        input2.IsFocused.Should().BeFalse();
     }
 
     [Fact]
@@ -1323,12 +1323,12 @@ public class UICanvasTests
         _input.IsKeyPressed(Key.Tab).Returns(true);
         _input.IsKeyDown(Key.LeftShift).Returns(false);
         _input.IsKeyDown(Key.RightShift).Returns(false);
-        // Tab 1: input2 (topmost) focused. Tab 2: advances to input1.
+        // Tab 1: input1 (first added) focused. Tab 2: advances to input2.
         canvas.ProcessKeyboardInput(_input, false);
         canvas.ProcessKeyboardInput(_input, false);
 
-        input1.IsFocused.Should().BeTrue();
-        input2.IsFocused.Should().BeFalse();
+        input2.IsFocused.Should().BeTrue();
+        input1.IsFocused.Should().BeFalse();
     }
 
     [Fact]
@@ -1343,13 +1343,13 @@ public class UICanvasTests
         _input.IsKeyPressed(Key.Tab).Returns(true);
         _input.IsKeyDown(Key.LeftShift).Returns(false);
         _input.IsKeyDown(Key.RightShift).Returns(false);
-        // Tab1→input2, Tab2→input1, Tab3→wraps back to input2 (topmost).
+        // Tab1→input1, Tab2→input2, Tab3→wraps back to input1 (first added).
         canvas.ProcessKeyboardInput(_input, false);
         canvas.ProcessKeyboardInput(_input, false);
         canvas.ProcessKeyboardInput(_input, false);
 
-        input2.IsFocused.Should().BeTrue();
-        input1.IsFocused.Should().BeFalse();
+        input1.IsFocused.Should().BeTrue();
+        input2.IsFocused.Should().BeFalse();
     }
 
     [Fact]
@@ -1364,13 +1364,13 @@ public class UICanvasTests
         _input.IsKeyPressed(Key.Tab).Returns(true);
         _input.IsKeyDown(Key.LeftShift).Returns(false);
         _input.IsKeyDown(Key.RightShift).Returns(false);
-        canvas.ProcessKeyboardInput(_input, false); // Tab → input2 (topmost, index 0)
+        canvas.ProcessKeyboardInput(_input, false); // Tab → input1 (first added, index 0)
 
         _input.IsKeyDown(Key.LeftShift).Returns(true);
-        canvas.ProcessKeyboardInput(_input, false); // Shift+Tab from index 0 wraps to index 1 → input1
+        canvas.ProcessKeyboardInput(_input, false); // Shift+Tab from index 0 wraps to index 1 → input2
 
-        input1.IsFocused.Should().BeTrue();
-        input2.IsFocused.Should().BeFalse();
+        input2.IsFocused.Should().BeTrue();
+        input1.IsFocused.Should().BeFalse();
     }
 
     [Fact]
@@ -1640,26 +1640,26 @@ public class UICanvasTests
         _input.IsKeyDown(Key.LeftShift).Returns(false);
         _input.IsKeyDown(Key.RightShift).Returns(false);
 
-        // Tab container was added last so it is topmost: Tab1 → container stop.
-        canvas.ProcessKeyboardInput(_input, false);
-        canvas.FocusedWidget.Should().Be(tab);
-        nestedInput.IsFocused.Should().BeFalse();
-        topInput.IsFocused.Should().BeFalse();
-
-        // Tab2 → nestedInput (inside the container).
-        canvas.ProcessKeyboardInput(_input, false);
-        nestedInput.IsFocused.Should().BeTrue();
-        topInput.IsFocused.Should().BeFalse();
-
-        // Tab3 → topInput.
+        // topInput was added first: Tab1 → topInput.
         canvas.ProcessKeyboardInput(_input, false);
         topInput.IsFocused.Should().BeTrue();
         nestedInput.IsFocused.Should().BeFalse();
 
-        // Tab4 → wraps back to container stop.
+        // Tab2 → container stop.
         canvas.ProcessKeyboardInput(_input, false);
         canvas.FocusedWidget.Should().Be(tab);
+        nestedInput.IsFocused.Should().BeFalse();
         topInput.IsFocused.Should().BeFalse();
+
+        // Tab3 → nestedInput (inside the container).
+        canvas.ProcessKeyboardInput(_input, false);
+        nestedInput.IsFocused.Should().BeTrue();
+        topInput.IsFocused.Should().BeFalse();
+
+        // Tab4 → wraps back to topInput.
+        canvas.ProcessKeyboardInput(_input, false);
+        topInput.IsFocused.Should().BeTrue();
+        nestedInput.IsFocused.Should().BeFalse();
     }
 
     [Fact]
@@ -2626,15 +2626,15 @@ public class UICanvasTests
         canvas.Add(btn1);
         canvas.Add(btn2);
 
-        // btn2 is topmost (added last): Tab1→btn2, Tab2→btn1.
+        // btn1 was added first: Tab1→btn1, Tab2→btn2.
         SetTabPressed();
         canvas.ProcessKeyboardInput(_input, false);
         ClearKeyState();
         SetTabPressed();
         canvas.ProcessKeyboardInput(_input, false);
 
-        btn1.IsFocused.Should().BeTrue();
-        btn2.IsFocused.Should().BeFalse();
+        btn2.IsFocused.Should().BeTrue();
+        btn1.IsFocused.Should().BeFalse();
     }
 
     [Fact]
@@ -2646,7 +2646,7 @@ public class UICanvasTests
         canvas.Add(btn1);
         canvas.Add(btn2);
 
-        // Tab1→btn2 (topmost), Tab2→btn1, ShiftTab→btn2 (backward).
+        // Tab1→btn1 (added first), Tab2→btn2, ShiftTab→btn1 (backward).
         SetTabPressed();
         canvas.ProcessKeyboardInput(_input, false);
         ClearKeyState();
@@ -2656,8 +2656,8 @@ public class UICanvasTests
         SetShiftTabPressed();
         canvas.ProcessKeyboardInput(_input, false);
 
-        btn2.IsFocused.Should().BeTrue();
-        btn1.IsFocused.Should().BeFalse();
+        btn1.IsFocused.Should().BeTrue();
+        btn2.IsFocused.Should().BeFalse();
     }
 
     [Fact]
@@ -2813,10 +2813,10 @@ public class UICanvasTests
     }
 
     [Fact]
-    public void Tab_TraversalOrder_IsFrontToBack_TopmostFirst()
+    public void Tab_TraversalOrder_IsAddOrder_FirstAddedFirst()
     {
-        // Add two buttons; btn2 is added last so it is rendered on top (front).
-        // Tab should focus btn2 first, then btn1.
+        // Add two buttons; btn1 is added first so it should receive focus first,
+        // regardless of render/z-order.
         var canvas = CreateCanvas();
         var btn1 = new UIButton("Back", new Vector2(0, 0), new Vector2(80, 30));
         var btn2 = new UIButton("Front", new Vector2(0, 50), new Vector2(80, 30));
@@ -2826,11 +2826,11 @@ public class UICanvasTests
         SetTabPressed();
         canvas.ProcessKeyboardInput(_input, false);
 
-        canvas.FocusedWidget.Should().BeSameAs(btn2, "first Tab press should focus the topmost (front) widget");
+        canvas.FocusedWidget.Should().BeSameAs(btn1, "first Tab press should focus the first-added widget");
     }
 
     [Fact]
-    public void Tab_TraversalOrder_SecondTabMovesToNextFrontToBack()
+    public void Tab_TraversalOrder_SecondTabMovesToNextAddedWidget()
     {
         var canvas = CreateCanvas();
         var btn1 = new UIButton("Back", new Vector2(0, 0), new Vector2(80, 30));
@@ -2844,11 +2844,11 @@ public class UICanvasTests
         SetTabPressed();
         canvas.ProcessKeyboardInput(_input, false);
 
-        canvas.FocusedWidget.Should().BeSameAs(btn1, "second Tab should move to the next widget in front-to-back order");
+        canvas.FocusedWidget.Should().BeSameAs(btn2, "second Tab should move to the next widget in add order");
     }
 
     [Fact]
-    public void ShiftTab_TraversalOrder_FirstShiftTabFocusesBackmostWidget()
+    public void ShiftTab_TraversalOrder_FirstShiftTabFocusesLastAddedWidget()
     {
         var canvas = CreateCanvas();
         var btn1 = new UIButton("Back", new Vector2(0, 0), new Vector2(80, 30));
@@ -2859,7 +2859,7 @@ public class UICanvasTests
         SetShiftTabPressed();
         canvas.ProcessKeyboardInput(_input, false);
 
-        canvas.FocusedWidget.Should().BeSameAs(btn1, "Shift+Tab from no focus should wrap to the last widget (backmost)");
+        canvas.FocusedWidget.Should().BeSameAs(btn2, "Shift+Tab from no focus should wrap to the last-added widget");
     }
 
     [Fact]
@@ -2873,7 +2873,7 @@ public class UICanvasTests
         canvas.Add(btn2);
         canvas.Add(btn3);
 
-        IUIComponent[] expectedOrder = [btn3, btn2, btn1];
+        IUIComponent[] expectedOrder = [btn1, btn2, btn3];
 
         for (int i = 0; i < expectedOrder.Length; i++)
         {
@@ -2885,7 +2885,7 @@ public class UICanvasTests
 
         SetTabPressed();
         canvas.ProcessKeyboardInput(_input, false);
-        canvas.FocusedWidget.Should().BeSameAs(btn3, "Tab should wrap back to front after cycling all widgets");
+        canvas.FocusedWidget.Should().BeSameAs(btn1, "Tab should wrap back to the first-added widget after cycling all widgets");
     }
 
     #endregion

@@ -11,7 +11,7 @@ public interface IUIComponent
     /// <summary>
     /// Optional name used to look up this component by <see cref="UICanvas.FindByName"/>.
     /// </summary>
-    string? Name => null;
+    string? Name { get; set; }
     /// <summary>
     /// Position in screen space (pixels).
     /// </summary>

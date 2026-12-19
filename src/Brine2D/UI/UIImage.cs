@@ -104,9 +104,13 @@ public class UIImage : IUIComponent, IAnchoredUIComponent
 
         Vector2 renderSize = Size;
 
+        var aspectSourceSize = SourceRect.HasValue
+            ? new Vector2(SourceRect.Value.Width, SourceRect.Value.Height)
+            : new Vector2(Texture.Width, Texture.Height);
+
         if (MaintainAspectRatio && Size.X > 0 && Size.Y > 0)
         {
-            float textureAspect = (float)Texture.Width / Texture.Height;
+            float textureAspect = aspectSourceSize.X / aspectSourceSize.Y;
             float targetAspect = Size.X / Size.Y;
 
             if (textureAspect > targetAspect)
@@ -122,13 +126,9 @@ public class UIImage : IUIComponent, IAnchoredUIComponent
             renderPos.Y += (Size.Y - renderSize.Y) / 2;
         }
 
-        var sourceSize = SourceRect.HasValue
-            ? new Vector2(SourceRect.Value.Width, SourceRect.Value.Height)
-            : new Vector2(Texture.Width, Texture.Height);
-
         var scale = new Vector2(
-            renderSize.X / sourceSize.X,
-            renderSize.Y / sourceSize.Y);
+            renderSize.X / aspectSourceSize.X,
+            renderSize.Y / aspectSourceSize.Y);
 
         var modulationColor = new Color(
             (byte)(Tint.R),

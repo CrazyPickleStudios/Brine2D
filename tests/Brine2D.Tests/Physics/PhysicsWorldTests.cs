@@ -12,7 +12,6 @@ public class PhysicsWorldTests : IDisposable
     {
         foreach (var w in _worlds)
             w.Dispose();
-        PhysicsWorld.ResetForTesting();
     }
 
     private PhysicsWorld Create(Vector2? gravity = null, float ppm = 100f)
@@ -27,6 +26,34 @@ public class PhysicsWorldTests : IDisposable
         var w = new PhysicsWorld();
         _worlds.Add(w);
         return w;
+    }
+
+    [Fact]
+    public void Constructor_CalledFromManyThreads_GivesEachWorldItsOwnNativeWorld()
+    {
+        const int worldsPerRound = 16;
+
+        for (var round = 0; round < 50; round++)
+        {
+            var created = new PhysicsWorld[worldsPerRound];
+            using var allCreated = new Barrier(worldsPerRound);
+
+            Parallel.For(0, worldsPerRound, new ParallelOptions { MaxDegreeOfParallelism = worldsPerRound }, i =>
+            {
+                allCreated.SignalAndWait();
+                created[i] = new PhysicsWorld(Vector2.Zero, 100f);
+            });
+
+            try
+            {
+                var distinct = created.Select(w => w.WorldId.index1).Distinct().Count();
+                Assert.Equal(worldsPerRound, distinct);
+            }
+            finally
+            {
+                Parallel.ForEach(created, w => w?.Dispose());
+            }
+        }
     }
 
     [Fact]
