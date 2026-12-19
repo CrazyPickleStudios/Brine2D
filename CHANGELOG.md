@@ -5,17 +5,6 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
-## [1.2.1] - 2026
-
-### Fixed
-
-- **macOS test failure in `TextureAtlasBuilderTests`.** SDL_image decodes PNGs through ImageIO on
-  macOS, which premultiplies alpha, so a semi-transparent colour came back off by one. The test now
-  compares the atlas pixel with the decoded source pixel. No library code changed; 1.2.1 contains
-  the same engine code as 1.2.0.
-
----
-
 ## [1.2.0] - 2026
 
 ### Added
