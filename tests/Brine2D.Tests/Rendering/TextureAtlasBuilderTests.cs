@@ -25,8 +25,10 @@ public class TextureAtlasBuilderTests : IDisposable
     [Fact]
     public async Task BuildAsync_SemiTransparentSprite_PreservesPixelValuesInAtlas()
     {
-        const uint source = 0x80C86432;
-        var path = WriteSolidPng("glow.png", source);
+        var path = WriteSolidPng("glow.png", 0x80C86432);
+        var source = ReadDecodedPixel(path);
+
+        Assert.Equal(0x80u, source >> 24);
 
         uint? atlasPixel = null;
         var textureContext = Substitute.For<ITextureContext>();
@@ -231,6 +233,26 @@ public class TextureAtlasBuilderTests : IDisposable
         finally
         {
             SDL3.SDL.DestroySurface(surface);
+        }
+    }
+
+    // The decoder may not round-trip colour exactly (macOS premultiplies alpha), so compare against what it produces.
+    private static uint ReadDecodedPixel(string path)
+    {
+        var loaded = SDL3.Image.Load(path);
+        Assert.NotEqual(nint.Zero, loaded);
+
+        var converted = SDL3.SDL.ConvertSurface(loaded, SDL3.SDL.PixelFormat.ARGB8888);
+        SDL3.SDL.DestroySurface(loaded);
+        Assert.NotEqual(nint.Zero, converted);
+
+        try
+        {
+            return ReadPixel(converted, x: 0, y: 0);
+        }
+        finally
+        {
+            SDL3.SDL.DestroySurface(converted);
         }
     }
 
