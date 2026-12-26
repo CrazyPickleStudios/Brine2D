@@ -28,6 +28,9 @@ public class SDL3FontLoader : IFontLoader
         _loadedFonts.Clear();
         _logger.LogInformation("Initializing SDL_ttf");
 
+        // libSDL3_ttf links against the SDL3 soname, which Linux and macOS only resolve once SDL3 itself is loaded.
+        _ = SDL3.SDL.GetVersion();
+
         if (!SDL3.TTF.Init())
         {
             var error = SDL3.SDL.GetError();
