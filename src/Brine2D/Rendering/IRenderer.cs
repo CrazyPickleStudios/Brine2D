@@ -50,6 +50,28 @@ public interface IRenderer : IDrawContext, IDisposable
     Task InitializeAsync(CancellationToken cancellationToken = default);
     void BeginFrame();
     void ApplyPostProcessing();
+
+    /// <summary>
+    /// Starts the UI phase, which draws at the native resolution of the window instead of the design
+    /// resolution.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// With a fixed design resolution (<c>AddLetterbox</c>) this finishes the scaled frame (scene,
+    /// post-processing and overlay) onto the window, then switches drawing to the window itself.
+    /// Coordinates stay in design units, so layout and mouse input are unchanged, but lines, fills,
+    /// sprites and text are rasterized at window resolution and stay sharp at any window size.
+    /// Draws are not clipped to the game image, so they can extend into the letterbox bars; see
+    /// <c>IViewport.Layout.VisibleDesignBounds</c>.
+    /// </para>
+    /// <para>
+    /// The scene manager calls this before <c>OnRenderUI</c>. Without a fixed design
+    /// resolution this does nothing, because window pixels and design units are the same. The default
+    /// implementation does nothing, so custom renderers need no changes.
+    /// </para>
+    /// </remarks>
+    void BeginUIPhase() { }
+
     void EndFrame();
 
     /// <summary>

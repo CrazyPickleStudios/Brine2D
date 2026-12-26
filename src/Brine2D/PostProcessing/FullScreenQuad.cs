@@ -41,7 +41,8 @@ internal static class FullScreenQuad
         int destY,
         int destWidth,
         int destHeight,
-        ILogger? logger = null)
+        ILogger? logger = null,
+        SDL3.SDL.GPUFilter filter = SDL3.SDL.GPUFilter.Linear)
     {
         logger?.LogDebug("FullScreenQuad.Blit: Starting blit");
 
@@ -70,7 +71,7 @@ internal static class FullScreenQuad
             LoadOp = SDL3.SDL.GPULoadOp.DontCare,
             ClearColor = new SDL3.SDL.FColor { R = 0, G = 0, B = 0, A = 1 },
             FlipMode = SDL3.SDL.FlipMode.None,
-            Filter = SDL3.SDL.GPUFilter.Linear,
+            Filter = filter,
             Cycle = false
         };
 

@@ -73,6 +73,117 @@ public class SDL3PostProcessPipeline : PostProcessPipeline, IDisposable
     }
 
     /// <summary>
+    /// Gets the enabled <see cref="Effects.LetterboxEffect"/>, if any. It is treated as the
+    /// presentation step (scale design resolution to the window) rather than as a scene effect:
+    /// it is excluded from <see cref="ExecuteToIntermediate"/> and applied last by <see cref="Present"/>,
+    /// after overlay content has been drawn.
+    /// </summary>
+    internal Effects.LetterboxEffect? GetPresenter()
+    {
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) == 1, this);
+        EnsureInitialized();
+
+        foreach (var effect in _effects)
+        {
+            if (effect is Effects.LetterboxEffect { Enabled: true } letterbox)
+                return letterbox;
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Runs every enabled scene effect (everything except the presenter) in order, ping-ponging
+    /// between the main and ping-pong targets, and never touching the swapchain.
+    /// The returned handle is the texture holding the result, which is either
+    /// <paramref name="mainTexture"/> or <paramref name="pingPongTexture"/> and remains a valid draw
+    /// target for overlay content. With no enabled effects this is a no-op and the main texture is returned.
+    /// </summary>
+    internal nint ExecuteToIntermediate(
+        IRenderer renderer,
+        nint mainTexture,
+        nint pingPongTexture,
+        nint commandBuffer,
+        int swapchainWidth,
+        int swapchainHeight)
+    {
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) == 1, this);
+        EnsureInitialized();
+        EnsureSorted();
+        SetSwapchainDimensions(swapchainWidth, swapchainHeight);
+
+        var current = mainTexture;
+        var other = pingPongTexture;
+
+        foreach (var effect in _effects)
+        {
+            if (effect is not ISDL3PostProcessEffect { Enabled: true } sdlEffect || effect is Effects.LetterboxEffect)
+                continue;
+
+            try
+            {
+                sdlEffect.Apply(renderer, current, other, commandBuffer);
+                (current, other) = (other, current);
+            }
+            catch (Exception ex)
+            {
+                _logger?.LogError(ex, "Error executing post-process effect {EffectName}; skipping remaining effects", effect.Name);
+                break;
+            }
+        }
+
+        return current;
+    }
+
+    /// <summary>
+    /// Scales the source texture into the swapchain using the presenter (see <see cref="GetPresenter"/>),
+    /// or a plain stretched blit when no presenter is registered.
+    /// </summary>
+    internal void Present(
+        IRenderer renderer,
+        nint sourceTexture,
+        int sourceWidth,
+        int sourceHeight,
+        nint swapchainTexture,
+        nint commandBuffer,
+        int swapchainWidth,
+        int swapchainHeight)
+    {
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) == 1, this);
+
+        var presenter = GetPresenter();
+        try
+        {
+            if (presenter != null)
+            {
+                presenter.SetDimensions(swapchainWidth, swapchainHeight);
+                presenter.Apply(renderer, sourceTexture, swapchainTexture, commandBuffer);
+                return;
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger?.LogError(ex, "Error presenting frame; falling back to a stretched blit");
+        }
+
+        try
+        {
+            FullScreenQuad.Blit(commandBuffer, sourceTexture, swapchainTexture,
+                sourceWidth, sourceHeight, swapchainWidth, swapchainHeight, _logger);
+        }
+        catch (Exception fallbackEx)
+        {
+            _logger?.LogError(fallbackEx, "Fallback blit also failed");
+        }
+    }
+
+    private void EnsureInitialized()
+    {
+        if (!_diEffectsResolved || !_factoriesProcessed)
+            InitializeEffects();
+    }
+
+    /// <summary>
     /// Execute all enabled SDL3 effects in order, ping-ponging between render targets.
     /// Returns true if any effects were applied, false otherwise.
     /// </summary>

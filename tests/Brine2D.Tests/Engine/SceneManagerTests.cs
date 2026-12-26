@@ -135,6 +135,138 @@ public class SceneManagerTests : TestBase
         renderer.Received(1).Camera = Arg.Any<ICamera>();
     }
 
+    [Fact]
+    public async Task Render_RunsSceneThenPostProcessingThenOverlayThenUIThenEndFrame()
+    {
+        var log = new List<string>();
+        var renderer = Substitute.For<IRenderer>();
+        renderer.When(r => r.BeginFrame()).Do(_ => log.Add("BeginFrame"));
+        renderer.When(r => r.ApplyPostProcessing()).Do(_ => log.Add("ApplyPostProcessing"));
+        renderer.When(r => r.EndFrame()).Do(_ => log.Add("EndFrame"));
+        await using var manager = CreateManager(CreateScopeFactory(typeof(OverlayScene)), renderer: renderer);
+        await manager.LoadInitialSceneAsync<OverlayScene>(_ => new OverlayScene(log, renderer), CancellationToken.None);
+
+        manager.Render(default);
+
+        Assert.Equal(
+            new[] { "BeginFrame", "OnRender", "ApplyPostProcessing", "OnRenderOverlay", "OnRenderUI", "EndFrame" },
+            log);
+    }
+
+    [Fact]
+    public async Task Render_ClearsCameraDuringOverlay_ThenRestoresIt()
+    {
+        var log = new List<string>();
+        var renderer = Substitute.For<IRenderer>();
+        await using var manager = CreateManager(CreateScopeFactory(typeof(OverlayScene)), renderer: renderer);
+        var scene = new OverlayScene(log, renderer);
+        await manager.LoadInitialSceneAsync<OverlayScene>(_ => scene, CancellationToken.None);
+        var sceneCamera = renderer.Camera;
+        Assert.NotNull(sceneCamera);
+
+        manager.Render(default);
+
+        Assert.Same(sceneCamera, scene.CameraDuringRender);
+        Assert.Null(scene.CameraDuringOverlay);
+        Assert.Same(sceneCamera, renderer.Camera);
+    }
+
+    [Fact]
+    public async Task Render_RestoresCamera_WhenOverlayThrows()
+    {
+        var renderer = Substitute.For<IRenderer>();
+        await using var manager = CreateManager(CreateScopeFactory(typeof(OverlayScene)), renderer: renderer);
+        var scene = new OverlayScene([], renderer) { ThrowInOverlay = true };
+        await manager.LoadInitialSceneAsync<OverlayScene>(_ => scene, CancellationToken.None);
+        var sceneCamera = renderer.Camera;
+
+        Assert.Throws<InvalidOperationException>(() => manager.Render(default));
+
+        Assert.Same(sceneCamera, renderer.Camera);
+    }
+
+    [Fact]
+    public async Task Render_RunsOverlayThenBeginUIPhaseThenUIThenEndFrame()
+    {
+        var log = new List<string>();
+        var renderer = Substitute.For<IRenderer>();
+        renderer.When(r => r.BeginFrame()).Do(_ => log.Add("BeginFrame"));
+        renderer.When(r => r.ApplyPostProcessing()).Do(_ => log.Add("ApplyPostProcessing"));
+        renderer.When(r => r.BeginUIPhase()).Do(_ => log.Add("BeginUIPhase"));
+        renderer.When(r => r.EndFrame()).Do(_ => log.Add("EndFrame"));
+        await using var manager = CreateManager(CreateScopeFactory(typeof(OverlayScene)), renderer: renderer);
+        await manager.LoadInitialSceneAsync<OverlayScene>(_ => new OverlayScene(log, renderer), CancellationToken.None);
+
+        manager.Render(default);
+
+        Assert.Equal(
+            new[]
+            {
+                "BeginFrame", "OnRender", "ApplyPostProcessing", "OnRenderOverlay", "BeginUIPhase", "OnRenderUI", "EndFrame"
+            },
+            log);
+    }
+
+    [Fact]
+    public async Task Render_ClearsCameraDuringUI_ThenRestoresIt()
+    {
+        var renderer = Substitute.For<IRenderer>();
+        await using var manager = CreateManager(CreateScopeFactory(typeof(OverlayScene)), renderer: renderer);
+        var scene = new OverlayScene([], renderer);
+        await manager.LoadInitialSceneAsync<OverlayScene>(_ => scene, CancellationToken.None);
+        var sceneCamera = renderer.Camera;
+        Assert.NotNull(sceneCamera);
+
+        manager.Render(default);
+
+        Assert.Null(scene.CameraDuringUI);
+        Assert.Same(sceneCamera, renderer.Camera);
+    }
+
+    [Fact]
+    public async Task Render_RestoresCamera_WhenUIThrows()
+    {
+        var renderer = Substitute.For<IRenderer>();
+        await using var manager = CreateManager(CreateScopeFactory(typeof(OverlayScene)), renderer: renderer);
+        var scene = new OverlayScene([], renderer) { ThrowInUI = true };
+        await manager.LoadInitialSceneAsync<OverlayScene>(_ => scene, CancellationToken.None);
+        var sceneCamera = renderer.Camera;
+
+        Assert.Throws<InvalidOperationException>(() => manager.Render(default));
+
+        Assert.Same(sceneCamera, renderer.Camera);
+    }
+
+    [Fact]
+    public async Task Render_SceneWithoutUI_StillBeginsUIPhaseBeforeEndFrame()
+    {
+        var log = new List<string>();
+        var renderer = Substitute.For<IRenderer>();
+        renderer.When(r => r.BeginUIPhase()).Do(_ => log.Add("BeginUIPhase"));
+        renderer.When(r => r.EndFrame()).Do(_ => log.Add("EndFrame"));
+        await using var manager = CreateManager(CreateScopeFactory(typeof(SimpleScene)), renderer: renderer);
+        await manager.LoadInitialSceneAsync<SimpleScene>(null, CancellationToken.None);
+
+        manager.Render(default);
+
+        Assert.Equal(new[] { "BeginUIPhase", "EndFrame" }, log);
+    }
+
+    [Fact]
+    public async Task Render_SceneWithoutOverlay_StillPostProcessesAndEndsFrame()
+    {
+        var log = new List<string>();
+        var renderer = Substitute.For<IRenderer>();
+        renderer.When(r => r.ApplyPostProcessing()).Do(_ => log.Add("ApplyPostProcessing"));
+        renderer.When(r => r.EndFrame()).Do(_ => log.Add("EndFrame"));
+        await using var manager = CreateManager(CreateScopeFactory(typeof(SimpleScene)), renderer: renderer);
+        await manager.LoadInitialSceneAsync<SimpleScene>(null, CancellationToken.None);
+
+        manager.Render(default);
+
+        Assert.Equal(new[] { "ApplyPostProcessing", "EndFrame" }, log);
+    }
+
     private SceneManager CreateManager(
         IServiceScopeFactory scopeFactory,
         IMainThreadDispatcher? dispatcher = null,
@@ -192,6 +324,37 @@ public class SceneManagerTests : TestBase
     private sealed class SimpleScene : Scene { }
 
     private sealed class RecoveryScene : Scene { }
+
+    private sealed class OverlayScene(List<string> log, IRenderer renderer) : Scene
+    {
+        public ICamera? CameraDuringRender { get; private set; }
+        public ICamera? CameraDuringOverlay { get; private set; } = Substitute.For<ICamera>();
+        public ICamera? CameraDuringUI { get; private set; } = Substitute.For<ICamera>();
+        public bool ThrowInOverlay { get; init; }
+        public bool ThrowInUI { get; init; }
+
+        protected internal override void OnRender(GameTime gameTime)
+        {
+            log.Add("OnRender");
+            CameraDuringRender = renderer.Camera;
+        }
+
+        protected internal override void OnRenderOverlay(GameTime gameTime)
+        {
+            log.Add("OnRenderOverlay");
+            CameraDuringOverlay = renderer.Camera;
+            if (ThrowInOverlay)
+                throw new InvalidOperationException("overlay failure");
+        }
+
+        protected internal override void OnRenderUI(GameTime gameTime)
+        {
+            log.Add("OnRenderUI");
+            CameraDuringUI = renderer.Camera;
+            if (ThrowInUI)
+                throw new InvalidOperationException("ui failure");
+        }
+    }
 
     private sealed class TrackingScene : Scene
     {

@@ -198,7 +198,53 @@ public class AnimationSystemTests : TestBase
     }
 
     [Fact]
-    public void AdditiveLayer_ApplyFrame_WritesDrawOffset()
+    public void Update_ClipWithoutDrawOffset_PreservesUserSpriteOffset()
+    {
+        var world = CreateTestWorld();
+        var entity = world.CreateEntity()
+            .AddComponent<SpriteComponent>(s => s.Offset = new System.Numerics.Vector2(0f, 10f))
+            .AddComponent<AnimatorComponent>(a =>
+            {
+                a.Animator.AddAnimation(MakeClip("walk", 4));
+                a.Animator.Play("walk");
+            });
+        world.Flush();
+
+        var system = new AnimationSystem();
+        system.Update(world, new GameTime(TimeSpan.Zero, TimeSpan.FromSeconds(0.1)));
+        system.Update(world, new GameTime(TimeSpan.Zero, TimeSpan.FromSeconds(0.1)));
+
+        var sprite = entity.GetComponent<SpriteComponent>()!;
+        sprite.Offset.Should().Be(new System.Numerics.Vector2(0f, 10f));
+        sprite.FrameOffset.Should().Be(System.Numerics.Vector2.Zero);
+    }
+
+    [Fact]
+    public void Update_ClipWithDrawOffset_LeavesUserSpriteOffsetAndWritesFrameOffset()
+    {
+        var world = CreateTestWorld();
+        var clip = new AnimationClip("trimmed");
+        clip.AddFrame(new SpriteFrame(new Rectangle(0, 0, 16, 16), 0.1f) { DrawOffset = new System.Numerics.Vector2(4f, 8f) });
+
+        var entity = world.CreateEntity()
+            .AddComponent<SpriteComponent>(s => s.Offset = new System.Numerics.Vector2(0f, 10f))
+            .AddComponent<AnimatorComponent>(a =>
+            {
+                a.Animator.AddAnimation(clip);
+                a.Animator.Play("trimmed");
+            });
+        world.Flush();
+
+        var system = new AnimationSystem();
+        system.Update(world, new GameTime(TimeSpan.Zero, TimeSpan.FromSeconds(0.01)));
+
+        var sprite = entity.GetComponent<SpriteComponent>()!;
+        sprite.Offset.Should().Be(new System.Numerics.Vector2(0f, 10f));
+        sprite.FrameOffset.Should().Be(new System.Numerics.Vector2(4f, 8f));
+    }
+
+    [Fact]
+    public void AdditiveLayer_ApplyFrame_WritesFrameOffset()
     {
         var world = CreateTestWorld();
         var entity = world.CreateEntity();
@@ -226,7 +272,8 @@ public class AnimationSystemTests : TestBase
         var system = new AnimationSystem();
         system.Update(world, new GameTime(TimeSpan.Zero, TimeSpan.FromSeconds(0.05)));
 
-        sprite.Offset.Should().Be(trimmedOffset);
+        sprite.FrameOffset.Should().Be(trimmedOffset);
+        sprite.Offset.Should().Be(System.Numerics.Vector2.Zero);
     }
 
     [Fact]

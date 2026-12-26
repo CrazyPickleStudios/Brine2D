@@ -15,14 +15,18 @@ namespace Brine2D.Rendering;
 /// because <c>StopAsync</c> runs before DI disposal — calling it there would pull the rug from under
 /// services like <c>AudioService</c> that release SDL resources in their own <see cref="IDisposable.Dispose"/>.
 /// </summary>
-internal sealed class SDL3Lifecycle(ILogger<SDL3Lifecycle> logger) : IHostedService, IDisposable
+internal sealed class SDL3Lifecycle(ILogger<SDL3Lifecycle> logger, RenderingOptions? options = null) : IHostedService, IDisposable
 {
+    internal const string ImeImplementedUiHint = "SDL_IME_IMPLEMENTED_UI";
+
     private int _initialized;
     private int _disposed;
 
     public Task StartAsync(CancellationToken cancellationToken)
     {
         logger.LogInformation("Initializing SDL3 (Video | Events | Audio)");
+
+        ApplyImeHint();
 
         if (!SDL3.SDL.Init(SDL3.SDL.InitFlags.Video | SDL3.SDL.InitFlags.Events | SDL3.SDL.InitFlags.Audio))
         {
@@ -44,6 +48,12 @@ internal sealed class SDL3Lifecycle(ILogger<SDL3Lifecycle> logger) : IHostedServ
     }
 
     public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+    internal void ApplyImeHint()
+    {
+        if (options?.InlineImeComposition ?? true)
+            SDL3.SDL.SetHint(ImeImplementedUiHint, "composition");
+    }
 
     public void Dispose()
     {

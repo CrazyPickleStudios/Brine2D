@@ -1,4 +1,5 @@
 ﻿using System.Numerics;
+using Brine2D.Collision;
 using Brine2D.ECS;
 using Brine2D.ECS.Components;
 using Brine2D.Physics;
@@ -626,5 +627,207 @@ public class KinematicCharacterSystemBehaviourTests : PhysicsTestBase
         var character = charEntity.GetComponent<KinematicCharacterBody>()!;
         Assert.True(character.EffectiveVelocity.X > 0f,
             $"EffectiveVelocity should retain horizontal component after step-up. Got {character.EffectiveVelocity}");
+    }
+
+    // Pre-deflection
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void PreDeflect_AppliesRegardlessOfDebugLogging(bool debugLogging)
+    {
+        var world = CreateTestWorld();
+        var (physics, pre, post) = CreateSystems();
+
+        var charEntity = world.CreateEntity()
+            .AddComponent<TransformComponent>(t => t.LocalPosition = new Vector2(0f, 0f))
+            .AddComponent<PhysicsBodyComponent>(c =>
+            {
+                c.Shape = new BoxShape(20f, 20f);
+                c.BodyType = PhysicsBodyType.Kinematic;
+            })
+            .AddComponent<KinematicCharacterBody>(ch => ch.EnableDebugLogging = debugLogging);
+        world.Flush();
+
+        Step(world, physics, pre, post);
+
+        var character = charEntity.GetComponent<KinematicCharacterBody>()!;
+        var transform = charEntity.GetComponent<TransformComponent>()!;
+        character.SlideCollisions.Add(new ContactPair
+        {
+            Contact = new CollisionContact { Normal = new Vector2(1f, 0f) }
+        });
+        character.Velocity = new Vector2(-120f, 0f);
+        var before = transform.Position;
+
+        pre.FixedUpdate(world, FixedTime);
+
+        Assert.Equal(before.X, transform.Position.X, 0.001f);
+        Assert.Equal(Vector2.Zero, character.EffectiveVelocity);
+    }
+
+    // Depenetration
+
+    [Theory]
+    [InlineData(0.6f, 0f)]
+    [InlineData(2f, 0f)]
+    [InlineData(5f, 0f)]
+    [InlineData(2f, 100f)]
+    [InlineData(10f, 100f)]
+    public void OverlappingFloor_DoesNotFallThrough(float overlap, float walkSpeed)
+    {
+        var world = CreateTestWorld();
+        var (physics, pre, post) = CreateSystems();
+
+        world.CreateEntity()
+            .AddComponent<TransformComponent>(t => t.LocalPosition = new Vector2(0f, 60f))
+            .AddComponent<PhysicsBodyComponent>(c =>
+            {
+                c.Shape = new BoxShape(4000f, 20f);
+                c.BodyType = PhysicsBodyType.Static;
+            });
+
+        var charEntity = world.CreateEntity()
+            .AddComponent<TransformComponent>(t => t.LocalPosition = new Vector2(0f, 40f + overlap))
+            .AddComponent<PhysicsBodyComponent>(c =>
+            {
+                c.Shape = new BoxShape(20f, 20f);
+                c.BodyType = PhysicsBodyType.Kinematic;
+            })
+            .AddComponent<KinematicCharacterBody>();
+        world.Flush();
+
+        var character = charEntity.GetComponent<KinematicCharacterBody>()!;
+        var transform = charEntity.GetComponent<TransformComponent>()!;
+
+        for (int i = 0; i < 60; i++)
+        {
+            float fall = character.IsGrounded ? 0f : character.Velocity.Y + 980f / 60f;
+            character.Velocity = new Vector2(walkSpeed, fall);
+            Step(world, physics, pre, post);
+        }
+
+        Assert.True(transform.Position.Y <= 40.5f,
+            $"Character should be pushed out of the floor. Y={transform.Position.Y}");
+        Assert.True(character.IsGrounded);
+    }
+
+    [Fact]
+    public void OverlappingFloor_PushedOutAlongShortestAxis()
+    {
+        var world = CreateTestWorld();
+        var (physics, pre, post) = CreateSystems();
+
+        world.CreateEntity()
+            .AddComponent<TransformComponent>(t => t.LocalPosition = new Vector2(0f, 60f))
+            .AddComponent<PhysicsBodyComponent>(c =>
+            {
+                c.Shape = new BoxShape(4000f, 20f);
+                c.BodyType = PhysicsBodyType.Static;
+            });
+
+        var charEntity = world.CreateEntity()
+            .AddComponent<TransformComponent>(t => t.LocalPosition = new Vector2(100f, 45f))
+            .AddComponent<PhysicsBodyComponent>(c =>
+            {
+                c.Shape = new BoxShape(20f, 20f);
+                c.BodyType = PhysicsBodyType.Kinematic;
+            })
+            .AddComponent<KinematicCharacterBody>();
+        world.Flush();
+
+        Step(world, physics, pre, post, 2);
+
+        var transform = charEntity.GetComponent<TransformComponent>()!;
+        Assert.Equal(100f, transform.Position.X, 0.01f);
+        Assert.Equal(40f, transform.Position.Y, 0.5f);
+    }
+
+    [Fact]
+    public void OverlappingFloor_BeyondMaxDepenetration_IsLeftInPlace()
+    {
+        var world = CreateTestWorld();
+        var (physics, pre, post) = CreateSystems();
+
+        world.CreateEntity()
+            .AddComponent<TransformComponent>(t => t.LocalPosition = new Vector2(0f, 60f))
+            .AddComponent<PhysicsBodyComponent>(c =>
+            {
+                c.Shape = new BoxShape(4000f, 20f);
+                c.BodyType = PhysicsBodyType.Static;
+            });
+
+        var charEntity = world.CreateEntity()
+            .AddComponent<TransformComponent>(t => t.LocalPosition = new Vector2(0f, 45f))
+            .AddComponent<PhysicsBodyComponent>(c =>
+            {
+                c.Shape = new BoxShape(20f, 20f);
+                c.BodyType = PhysicsBodyType.Kinematic;
+            })
+            .AddComponent<KinematicCharacterBody>(ch => ch.MaxDepenetration = 2f);
+        world.Flush();
+
+        Step(world, physics, pre, post);
+
+        Assert.Equal(45f, charEntity.GetComponent<TransformComponent>()!.Position.Y, 0.01f);
+    }
+
+    [Fact]
+    public void OverlappingFloor_DepenetrationDisabled_IsLeftInPlace()
+    {
+        var world = CreateTestWorld();
+        var (physics, pre, post) = CreateSystems();
+
+        world.CreateEntity()
+            .AddComponent<TransformComponent>(t => t.LocalPosition = new Vector2(0f, 60f))
+            .AddComponent<PhysicsBodyComponent>(c =>
+            {
+                c.Shape = new BoxShape(4000f, 20f);
+                c.BodyType = PhysicsBodyType.Static;
+            });
+
+        var charEntity = world.CreateEntity()
+            .AddComponent<TransformComponent>(t => t.LocalPosition = new Vector2(0f, 45f))
+            .AddComponent<PhysicsBodyComponent>(c =>
+            {
+                c.Shape = new BoxShape(20f, 20f);
+                c.BodyType = PhysicsBodyType.Kinematic;
+            })
+            .AddComponent<KinematicCharacterBody>(ch => ch.MaxDepenetration = 0f);
+        world.Flush();
+
+        Step(world, physics, pre, post);
+
+        Assert.Equal(45f, charEntity.GetComponent<TransformComponent>()!.Position.Y, 0.01f);
+    }
+
+    [Fact]
+    public void OverlappingOneWayPlatform_IsNotPushedOut()
+    {
+        var world = CreateTestWorld();
+        var (physics, pre, post) = CreateSystems();
+
+        world.CreateEntity()
+            .AddComponent<TransformComponent>(t => t.LocalPosition = new Vector2(0f, 60f))
+            .AddComponent<PhysicsBodyComponent>(c =>
+            {
+                c.Shape = new BoxShape(400f, 20f);
+                c.BodyType = PhysicsBodyType.Static;
+                c.IsOneWayPlatform = true;
+            });
+
+        var charEntity = world.CreateEntity()
+            .AddComponent<TransformComponent>(t => t.LocalPosition = new Vector2(0f, 55f))
+            .AddComponent<PhysicsBodyComponent>(c =>
+            {
+                c.Shape = new BoxShape(20f, 20f);
+                c.BodyType = PhysicsBodyType.Kinematic;
+            })
+            .AddComponent<KinematicCharacterBody>();
+        world.Flush();
+
+        Step(world, physics, pre, post, 2);
+
+        Assert.Equal(55f, charEntity.GetComponent<TransformComponent>()!.Position.Y, 0.01f);
     }
 }

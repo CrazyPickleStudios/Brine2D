@@ -35,7 +35,9 @@ public interface ISceneTransition
     void Update(GameTime gameTime);
 
     /// <summary>
-    /// Renders the transition effect.
+    /// Renders the transition effect. Called in the overlay phase, after scene post-processing,
+    /// with <see cref="IRenderer.Camera"/> cleared: draw in screen space using
+    /// <see cref="IRenderer.Width"/> and <see cref="IRenderer.Height"/>.
     /// </summary>
     void Render(IRenderer renderer);
 }

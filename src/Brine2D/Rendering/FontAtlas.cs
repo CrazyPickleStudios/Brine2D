@@ -7,6 +7,7 @@ namespace Brine2D.Rendering;
 /// <summary>
 /// Represents a font atlas containing pre-rendered glyphs packed into a texture.
 /// </summary>
+[Obsolete("Text is now shaped and rasterized by the engine's SDL_ttf GPU text engine; font atlases are no longer used and will be removed in a future release.")]
 public class FontAtlas : IDisposable
 {
     private const int MaxAtlasSize = 8192;

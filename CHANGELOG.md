@@ -5,6 +5,153 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [1.3.0] - 2026
+
+### Added
+
+- **Full Unicode text rendering.** Text is now shaped and rasterized by SDL_ttf's GPU text engine
+  (HarfBuzz and FreeType) instead of a bitmap atlas. Chinese, Japanese, Korean, Cyrillic, accented
+  Latin, characters outside the Basic Multilingual Plane, right-to-left scripts (Arabic, Hebrew) and
+  Indic scripts with ligatures and joined forms now draw correctly with any font that contains them.
+  Lines that mix scripts are split into runs so each is shaped by its own rules.
+- **Color emoji** are drawn in color when a color emoji font is available.
+- **Font fallback chain.** Characters the primary font lacks (CJK, Arabic, Hebrew, Thai, other
+  Indic scripts, symbols, emoji) are drawn from fallback fonts. `RenderingOptions.FallbackFontPaths` lists fonts to bundle or to pick a regional
+  CJK variant, and `RenderingOptions.UseSystemFallbackFonts` (default on) appends fonts installed on
+  Windows, macOS and Linux. Fallbacks follow `IRenderer.SetDefaultFont` too.
+- **Crisp text at every size.** Glyphs are rasterized at the requested size instead of scaling a
+  bitmap atlas.
+- **Synthetic bold and italic** for `[b]`, `[i]` and `TextStyle` on any font without style faces.
+- **Wrapping for CJK text.** Word wrap breaks between Chinese and Japanese characters and keeps
+  closing punctuation and opening brackets with their neighbors. Korean and Latin still wrap at
+  spaces. Words wider than `MaxWidth` are split instead of overflowing.
+- **Real bold, italic and bold italic faces.** Noto Sans Bold, Italic and Bold Italic are embedded
+  and used for `[b]`, `[i]`, `[b][i]` and `TextStyle` with the default font, instead of slanting or
+  thickening the regular face. Custom fonts can supply their own faces with
+  `SDL3Font.SetStyleVariants(bold, italic, boldItalic)`; without them the style is synthesized.
+- **Inline IME composition.** `UITextInput` and `UITextArea` draw the in-progress composition
+  underlined at the caret, with the caret placed inside it, instead of leaving it to the operating
+  system. `IInputContext.ImeComposition` and `ImeCompositionCursor` expose it for custom widgets.
+  Set `RenderingOptions.InlineImeComposition` to `false` to let the system draw it. The candidate
+  list is still drawn by the system.
+- **Language hint.** `RenderingOptions.Language` (a BCP 47 tag such as `ja`, `ko`, `zh-Hans` or
+  `zh-Hant`) selects the language used for shaping and puts the matching system CJK font first in
+  the fallback chain, so shared Han characters use the regional glyph forms.
+- **IME support in `UITextInput` and `UITextArea`.** A focused field tells the platform where the
+  caret is through the new `IInputContext.SetTextInputArea` (a default interface member, so existing
+  implementations keep compiling), so the system composition and candidate window appears next to
+  the text when typing Chinese, Japanese or Korean.
+- **Viewport and virtual resolution.** `AddLetterbox` now sets up a first-class fixed game
+  resolution. The new `IViewport` service converts positions between window and design space
+  (`WindowToDesign`, `DesignToWindow`, `WindowToDesignDelta`, `TryWindowToDesign`) and exposes the
+  computed `Layout`. `ViewportScaleMode` (`Fit`, `IntegerFit`, `Stretch`, `Fill`) and
+  `ViewportScaleFilter` (`Linear`, `Nearest`, for pixel art) can be set through
+  `AddLetterbox(width, height, o => ...)` and changed at runtime on `IViewport`.
+  `IInputContext.WindowMousePosition` returns the raw window position and
+  `IInputContext.IsMouseInViewport` reports whether the cursor is over the game area instead of a bar.
+  `ViewportLayout.Compute` exposes the layout math as a pure function.
+- **Overlay render phase.** Scenes can override `OnRenderOverlay` to draw UI, HUD and debug
+  overlays after scene post-processing, so effects such as grayscale or blur apply to the game
+  but not to the UI. The frame is now scene (`OnRender`), scene post-processing, overlay
+  (`OnRenderOverlay`, scene transitions), then presentation. Overlay drawing is in design space
+  with `IRenderer.Camera` cleared, matching `IInputContext.MousePosition`.
+  `AddGrayscaleEffect` gained an `enabled` parameter so an effect can be registered off and
+  toggled at runtime.
+- **Native-resolution UI phase.** Scenes can override `OnRenderUI` to draw UI at the window's native
+  resolution. It runs after the scaled game image (scene, post-processing and `OnRenderOverlay`) is
+  presented, still takes design coordinates and design-space mouse input, and draws over the bars.
+  Text is rasterized at the window scale and snapped to output pixels, so UI stays sharp at any window
+  size while the game image is scaled. A resize holds the previous text scale until the window has been
+  steady for a few frames, so dragging does not rasterize glyphs every frame. Without a fixed design
+  resolution the phase is a no-op. New: `SceneBase.OnRenderUI`, `IRenderer.BeginUIPhase()` (default
+  implementation, so custom renderers keep compiling) and `ViewportLayout.VisibleDesignBounds`.
+  Scene transitions stay in the overlay phase.
+
+### Changed
+
+- **Scissor rectangles are clamped to the design size** under a fixed design resolution (they were
+  clamped to the window size). In the UI phase a scissor is mapped to output pixels and clamped to the
+  window, so clipping content into the left or top bars is not supported.
+- **Letterbox is now the presentation step, not a scene effect.** With a fixed design resolution
+  the post-processing chain stays in design resolution and the finished frame, overlay included,
+  is scaled into the window last. Previously the letterbox was just the final effect, so anything
+  drawn after `ApplyPostProcessing()` landed on the swapchain in window pixels, unscaled and over
+  the bars. `LetterboxEffect` and `AddLetterbox` are unchanged for callers; the pipeline excludes
+  the effect from the chain and applies it at the end of the frame.
+- **Scene transitions render in the overlay phase**, after post-processing, with the camera
+  cleared. `FadeTransition` now covers `IRenderer.Width` x `Height` instead of the camera viewport
+  (or a hard-coded 1280x720). Custom `ISceneTransition` implementations that read
+  `Renderer.Camera` should use `Width` and `Height`.
+- Drawing after a manual `ApplyPostProcessing()` call now lands on the post-processed
+  design-resolution image under `AddLetterbox`, in design coordinates, instead of the swapchain.
+  `EndFrame` applies post-processing itself, with a warning, if it was never called.
+
+- **With a fixed design resolution, mouse input is in design space.** `IInputContext.MousePosition`,
+  `MouseDelta`, `MouseMovedEvent` and the mouse button events now report design coordinates, so
+  `UICanvas`, `Camera2D.ScreenToWorld` and game code work unchanged at any window size. Without
+  `AddLetterbox` they are still window coordinates. `IInputContext.SetTextInputArea` takes design
+  coordinates under a fixed resolution and converts them for the platform.
+- **`AddLetterbox` enables post-processing** and no longer needs `AddPostProcessing()` first.
+  Previously the effect did nothing unless `PostProcessingOptions.Enabled` was also set.
+- **`IRenderer.Width` and `Height` report the design size** under a fixed design resolution
+  instead of the window size.
+- `UICanvas.AutoResizeToWindow` keeps the design size under a fixed design resolution.
+- **The built-in default font is now Noto Sans Regular** (SIL OFL) instead of Roboto. It covers
+  Latin, Greek and Cyrillic with far more accented and symbol glyphs. With the three embedded style
+  faces the package is about 2 MB larger.
+- **`TextRenderOptions.Font` and `TextRun.Font` are now honored** when drawing and measuring.
+- **`UITextInput` and `UITextArea` edit whole characters.** Arrow keys, Backspace, Delete, click
+  placement, selection, undo and password masking treat emoji, surrogate pairs and letters with
+  combining marks as one unit. `MaxLength` now counts those units instead of UTF-16 code units, and
+  `CharacterFilter` accepts a character only when it accepts every code unit in it.
+- Linux and macOS need the system HarfBuzz and FreeType libraries for shaping.
+- **Text drawing and measuring no longer allocate per call** for plain text. Layout storage is reused,
+  so drawing 120 unchanged labels went from about 67 KB to zero bytes per frame. The shaped-text cache
+  evicts through a least-recently-used list instead of rebuilding and sorting its contents every frame,
+  which removes most of the cost of a constant flow of new strings (live counters, timers).
+
+### Deprecated
+
+- `FontAtlas` and `FontGlyph` are obsolete. The engine no longer uses font atlases and the types
+  will be removed in a future release.
+
+### Fixed
+
+- **`TextRenderOptions.OutlineThickness` and `OutlineColor` had no effect.** Outlines now draw
+  around text, including shadows and markup runs.
+- **Non-ASCII characters were not rendered or measured** by `DrawText`, `MeasureText` and text runs.
+- **The default font could fail to load** when another renderer or game instance already held the
+  extracted font file open.
+- **`RenderingOptions.PreferredGPUDriver = GPUDriver.D3D12` always failed** with "SDL_HINT_GPU_DRIVER
+  d3d12 unsupported". SDL's name for the driver is `direct3d12`. Auto selection was not affected.
+- **`KinematicCharacterSystem` movement depended on `EnableDebugLogging`.** The wall pre-deflection
+  ran only inside a log argument. It now always runs, and the log format arguments match.
+- **A `KinematicCharacterBody` overlapping the floor by 2px or more fell through it.** Shape casts
+  ignore shapes they start inside, so the character is now pushed out along the shortest axis before
+  moving. `KinematicCharacterBody.MaxDepenetration` (default 16px, 0 disables) bounds the push.
+- **Setting a kinematic body's `TransformComponent` position very far away left the body behind.**
+  When the derived velocity exceeds Box2D's maximum linear speed the body is now placed directly.
+  `PhysicsWorld.MaxLinearSpeed` exposes the cap.
+- **The animator overwrote `SpriteComponent.Offset`.** `Offset` is now user-owned. Per-frame
+  `SpriteFrame.DrawOffset` goes to the new `SpriteComponent.FrameOffset`, and both are added at draw time.
+- **`Box2DDebugDrawSystem` applied the camera twice** when the renderer already had a camera. The
+  `Camera` property is now only used when the renderer has none.
+
+### Known limitations
+
+- Bidirectional reordering is applied within one text run, not across `[color]`/`[size]` run
+  boundaries. It is also simplified: there are no nested embedding levels or bracket pairing.
+- Color emoji edges can show a faint dark fringe because the glyph bitmaps are premultiplied.
+- The IME candidate list is drawn by the operating system.
+- `UITextInput` and `UITextArea` word movement (Ctrl+Arrow) breaks at whitespace only, and the caret
+  follows logical order rather than visual order in right-to-left text.
+- On Windows, an uncapped windowed run (`VSync = false`, `TargetFPS = 0`) blocks for about 3 to 4 ms
+  once per display refresh because the compositor consumes one frame per refresh. Fullscreen does
+  not do this, and neither does a windowed run with VSync or a frame cap. This is presentation
+  back-pressure rather than engine cost, but it shows up as spikes in uncapped benchmarks.
+
+---
+
 ## [1.2.0] - 2026
 
 ### Added

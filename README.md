@@ -1298,6 +1298,8 @@ Renderer.DrawText(
 
 **Supported tags:** `[color=#RRGGBB]`, `[size=n]`, `[b]`, `[i]`, `[u]`, `[s]`
 
+**Unicode and fonts:** text is shaped and rasterized by SDL_ttf, so any script the font covers draws correctly. Characters the primary font lacks come from a fallback chain. Add your own fonts with `RenderingOptions.FallbackFontPaths`, turn off installed system fonts with `UseSystemFallbackFonts = false`, and set `Language` (a BCP 47 tag such as `ja` or `zh-Hant`) to pick regional CJK glyph forms.
+
 ---
 
 ### Advanced Rendering
@@ -1370,7 +1372,10 @@ FPS: 60 (16.67ms)    Draw Calls: 12    Entities: 1,247    Systems: 8
 - Post-processing pipeline: Blur, Grayscale, custom effects via `ISDL3PostProcessEffect`
 - Off-screen render targets
 - Scissor rectangles
-- Rich text with BBCode markup and shadow support
+- Full Unicode text: CJK, Cyrillic, Arabic, Hebrew, Indic scripts and color emoji, shaped with HarfBuzz and FreeType
+- Font fallback chain, with embedded Noto Sans regular, bold, italic and bold italic faces
+- Rich text with BBCode markup, outline and shadow support
+- Fixed design resolution: `AddLetterbox`, `IViewport`, scale modes, native-resolution UI phase
 - Camera system: smooth follow, deadzone, zoom, shake
 
 ### Audio
@@ -1388,7 +1393,7 @@ FPS: 60 (16.67ms)    Draw Calls: 12    Entities: 1,247    Systems: 8
 - 10+ binding types: key, key-axis, composite (Ctrl+S), mouse button, scroll, mouse delta, gamepad button, axis, trigger, stick (radial deadzone)
 - Built-in `PlayerControllerSystem`: WASD + gamepad movement, diagonal normalization, custom action maps
 - Gamepad features: radial and per-axis deadzones, rumble (standard + trigger), multi-gamepad lobby support
-- Text input mode with full Unicode/IME support
+- Text input mode with full Unicode support and inline IME composition
 
 ### Gameplay
 - Box2D 3.x rigid-body physics: dynamic, static, and kinematic bodies
@@ -1543,6 +1548,7 @@ SDL3 provides the cross-platform layer. macOS and Linux build and test clean in 
 
 - .NET 10 SDK
 - SDL3, SDL3_image, SDL3_mixer, SDL3_ttf (all included via NuGet as `SDL3-CS.*`)
+- Linux and macOS: system HarfBuzz and FreeType libraries, used for text shaping (for example `libharfbuzz0b` and `libfreetype6` on Debian and Ubuntu, `brew install harfbuzz freetype` on macOS)
 - No other native dependencies to install manually
 
 ---

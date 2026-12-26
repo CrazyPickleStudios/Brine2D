@@ -1,5 +1,7 @@
 using Brine2D.Core;
+using System.Globalization;
 using System.Numerics;
+using System.Text;
 using Brine2D.Input;
 using Brine2D.Rendering;
 using Brine2D.Rendering.Text;
@@ -36,7 +38,7 @@ public class UITextInput : IUIComponent, IAnchoredUIComponent
         set
         {
             _text = value ?? string.Empty;
-            _cursorPosition = Math.Clamp(_cursorPosition, 0, _text.Length);
+            _cursorPosition = TextElements.Snap(_text, _cursorPosition);
             _selectionAnchor = -1;
             _selectionActive = -1;
         }
@@ -48,12 +50,14 @@ public class UITextInput : IUIComponent, IAnchoredUIComponent
     public IFont? Font { get; set; }
 
     /// <summary>
-    /// Current cursor position (character index, 0 = before first character).
+    /// Current cursor position as a UTF-16 index into <see cref="Text"/> (0 = before the first
+    /// character). Values inside a surrogate pair or other multi-character sequence are moved back
+    /// to the start of that character.
     /// </summary>
     public int CursorPosition
     {
         get => _cursorPosition;
-        set => _cursorPosition = Math.Clamp(value, 0, _text.Length);
+        set => _cursorPosition = TextElements.Snap(_text, value);
     }
 
     /// <summary>
@@ -62,7 +66,8 @@ public class UITextInput : IUIComponent, IAnchoredUIComponent
     public string Placeholder { get; set; } = "Enter text...";
 
     /// <summary>
-    /// Maximum character length (0 = unlimited).
+    /// Maximum length in user-perceived characters (0 = unlimited). An emoji or a letter with
+    /// combining marks counts as one.
     /// </summary>
     public int MaxLength { get; set; } = 0;
 
@@ -113,8 +118,8 @@ public class UITextInput : IUIComponent, IAnchoredUIComponent
 
     /// <summary>
     /// Character used to mask text when <see cref="IsPassword"/> is true. Defaults to '*'.
-    /// Must be an ASCII printable character (32-126) since the font atlas only pre-renders
-    /// glyphs in that range; non-ASCII mask characters will render as blank/missing glyphs.
+    /// Any character the default font contains can be used; characters it lacks render as the
+    /// font's replacement glyph.
     /// </summary>
     public char MaskChar { get; set; } = '*';
 
@@ -127,6 +132,8 @@ public class UITextInput : IUIComponent, IAnchoredUIComponent
     /// <summary>
     /// Optional per-character filter. When set, only characters for which the delegate
     /// returns <c>true</c> are accepted — both from direct typing and from paste.
+    /// A user-perceived character made of several UTF-16 units (an emoji, or a letter with
+    /// combining marks) is accepted only when the delegate accepts every unit.
     /// Leave <c>null</c> to accept all characters.
     /// </summary>
     public Func<char, bool>? CharacterFilter { get; set; }
@@ -194,8 +201,45 @@ public class UITextInput : IUIComponent, IAnchoredUIComponent
     private readonly Stack<(string text, int cursor)> _undoStack = new();
     private readonly Stack<(string text, int cursor)> _redoStack = new();
 
+    private IInputContext? _input;
+
     private string GetDisplayText() =>
-        IsPassword ? new string(MaskChar, _text.Length) : _text;
+        IsPassword ? new string(MaskChar, TextElements.Count(_text)) : _text;
+
+    private int ToDisplayIndex(int textIndex) =>
+        IsPassword ? TextElements.Count(_text.AsSpan(0, textIndex)) : textIndex;
+
+    private float MeasureWidth(IRenderer renderer, string value) =>
+        Font == null
+            ? renderer.MeasureText(value).X
+            : renderer.MeasureText(value, new TextRenderOptions { Font = Font }).X;
+
+    private float CursorPixelOffset(IRenderer renderer, string display)
+    {
+        int index = ToDisplayIndex(_cursorPosition);
+        return index > 0 ? MeasureWidth(renderer, display[..index]) : 0f;
+    }
+
+    private string GetComposition(out int caretIndex)
+    {
+        caretIndex = 0;
+        if (!IsFocused || _input == null)
+            return string.Empty;
+
+        var raw = _input.ImeComposition;
+        if (string.IsNullOrEmpty(raw))
+            return string.Empty;
+
+        int cursor = Math.Clamp(_input.ImeCompositionCursor, 0, raw.Length);
+        if (!IsPassword)
+        {
+            caretIndex = cursor;
+            return raw;
+        }
+
+        caretIndex = TextElements.Count(raw.AsSpan(0, cursor));
+        return new string(MaskChar, TextElements.Count(raw));
+    }
 
     public UITextInput(Vector2 position, Vector2 size)
     {
@@ -270,6 +314,10 @@ public class UITextInput : IUIComponent, IAnchoredUIComponent
             _selectionActive = dragIndex;
         }
 
+        var composition = GetComposition(out int compositionCaret);
+        int insertIndex = ToDisplayIndex(_cursorPosition);
+        var shown = composition.Length > 0 ? display.Insert(insertIndex, composition) : display;
+
         const float borderThickness = 2f;
         float textAreaWidth = Size.X - TextPadding * 2f;
         float textX = Position.X + TextPadding;
@@ -292,7 +340,15 @@ public class UITextInput : IUIComponent, IAnchoredUIComponent
 
         renderer.PushScissorRect(textClip);
 
-        if (string.IsNullOrEmpty(display))
+        float caretOffset = 0f;
+        if (IsFocused)
+        {
+            caretOffset = composition.Length > 0
+                ? MeasureWidth(renderer, shown[..(insertIndex + compositionCaret)])
+                : CursorPixelOffset(renderer, display);
+        }
+
+        if (string.IsNullOrEmpty(shown))
         {
             _textScrollOffset = 0f;
             if (Font == null)
@@ -302,35 +358,24 @@ public class UITextInput : IUIComponent, IAnchoredUIComponent
         }
         else
         {
-            float totalTextWidth = Font == null
-                ? renderer.MeasureText(display).X
-                : renderer.MeasureText(display, new TextRenderOptions { Font = Font }).X;
+            float totalTextWidth = MeasureWidth(renderer, shown);
             float maxScroll = Math.Max(0f, totalTextWidth - textAreaWidth);
             _textScrollOffset = Math.Clamp(_textScrollOffset, 0f, maxScroll);
 
             if (IsFocused)
             {
-                float cursorPixelOffset = _cursorPosition > 0
-                    ? (Font == null
-                        ? renderer.MeasureText(display[.._cursorPosition]).X
-                        : renderer.MeasureText(display[.._cursorPosition], new TextRenderOptions { Font = Font }).X)
-                    : 0f;
-
-                if (cursorPixelOffset - _textScrollOffset < 0f)
-                    _textScrollOffset = cursorPixelOffset;
-                else if (cursorPixelOffset - _textScrollOffset > textAreaWidth)
-                    _textScrollOffset = cursorPixelOffset - textAreaWidth;
+                if (caretOffset - _textScrollOffset < 0f)
+                    _textScrollOffset = caretOffset;
+                else if (caretOffset - _textScrollOffset > textAreaWidth)
+                    _textScrollOffset = caretOffset - textAreaWidth;
             }
 
-            if (IsFocused && HasSelection())
+            if (IsFocused && composition.Length == 0 && HasSelection())
             {
                 var (sStart, sEnd) = GetSelectionRange();
-                float startPx = sStart > 0
-                    ? (Font == null ? renderer.MeasureText(display[..sStart]).X : renderer.MeasureText(display[..sStart], new TextRenderOptions { Font = Font }).X)
-                    : 0f;
-                float endPx = Font == null
-                    ? renderer.MeasureText(display[..sEnd]).X
-                    : renderer.MeasureText(display[..sEnd], new TextRenderOptions { Font = Font }).X;
+                int displayStart = ToDisplayIndex(sStart);
+                float startPx = displayStart > 0 ? MeasureWidth(renderer, display[..displayStart]) : 0f;
+                float endPx = MeasureWidth(renderer, display[..ToDisplayIndex(sEnd)]);
 
                 float selX = textX + startPx - _textScrollOffset;
                 float selW = Math.Max(0f, endPx - startPx);
@@ -339,20 +384,30 @@ public class UITextInput : IUIComponent, IAnchoredUIComponent
 
             var activeTextColor = Enabled ? TextColor : new Color(100, 100, 100);
             if (Font == null)
-                renderer.DrawText(display, textX - _textScrollOffset, textY, activeTextColor);
+                renderer.DrawText(shown, textX - _textScrollOffset, textY, activeTextColor);
             else
-                renderer.DrawText(display, textX - _textScrollOffset, textY, new TextRenderOptions { Color = activeTextColor, Font = Font });
+                renderer.DrawText(shown, textX - _textScrollOffset, textY, new TextRenderOptions { Color = activeTextColor, Font = Font });
+
+            if (composition.Length > 0)
+            {
+                float startPx = insertIndex > 0 ? MeasureWidth(renderer, display[..insertIndex]) : 0f;
+                float endPx = MeasureWidth(renderer, shown[..(insertIndex + composition.Length)]);
+                renderer.DrawRectangleFilled(
+                    textX + startPx - _textScrollOffset,
+                    textY + CursorHeight - 2f,
+                    Math.Max(0f, endPx - startPx),
+                    1f,
+                    activeTextColor);
+            }
         }
 
-        if (IsFocused && _cursorVisible)
+        if (IsFocused)
         {
-            float cursorPixelOffset = _cursorPosition > 0
-                ? (Font == null
-                    ? renderer.MeasureText(display[.._cursorPosition]).X
-                    : renderer.MeasureText(display[.._cursorPosition], new TextRenderOptions { Font = Font }).X)
-                : 0f;
-            float cursorX = textX + cursorPixelOffset - _textScrollOffset;
-            renderer.DrawRectangleFilled(cursorX, textY, 2f, CursorHeight, TextColor);
+            float cursorX = textX + caretOffset - _textScrollOffset;
+            if (_cursorVisible)
+                renderer.DrawRectangleFilled(cursorX, textY, 2f, CursorHeight, TextColor);
+
+            _input?.SetTextInputArea(new Rectangle(Position.X, Position.Y, Size.X, Size.Y), cursorX - Position.X);
         }
 
         renderer.PopScissorRect();
@@ -385,6 +440,7 @@ public class UITextInput : IUIComponent, IAnchoredUIComponent
         if (IsFocused == focused) return;
 
         IsFocused = focused;
+        _input = focused ? input : null;
         _cursorBlinkTime = 0;
         _cursorVisible = true;
 
@@ -524,20 +580,14 @@ public class UITextInput : IUIComponent, IAnchoredUIComponent
                     _cursorPosition = s;
                     ClearSelection();
                 }
-                    foreach (char c in paste)
-                    {
-                        if ((MaxLength == 0 || Text.Length < MaxLength) && (CharacterFilter == null || CharacterFilter(c)))
-                        {
-                            Text = Text.Insert(_cursorPosition, c.ToString());
-                            _cursorPosition++;
-                        }
-                    }
-                    OnTextChanged?.Invoke(Text);
-                }
-                return;
-                }
 
-                if (ctrl && input.IsKeyPressed(Key.Z))
+                InsertFiltered(paste);
+                OnTextChanged?.Invoke(Text);
+            }
+            return;
+        }
+
+        if (ctrl && input.IsKeyPressed(Key.Z))
         {
             Undo();
             return;
@@ -572,12 +622,12 @@ public class UITextInput : IUIComponent, IAnchoredUIComponent
                 if (shift)
                 {
                     if (!HasSelection()) StartSelectionAt(_cursorPosition);
-                    _cursorPosition--;
+                    _cursorPosition = TextElements.Previous(Text, _cursorPosition);
                     _selectionActive = _cursorPosition;
                 }
                 else
                 {
-                    _cursorPosition--;
+                    _cursorPosition = TextElements.Previous(Text, _cursorPosition);
                     ClearSelection();
                 }
             }
@@ -605,12 +655,12 @@ public class UITextInput : IUIComponent, IAnchoredUIComponent
                 if (shift)
                 {
                     if (!HasSelection()) StartSelectionAt(_cursorPosition);
-                    _cursorPosition++;
+                    _cursorPosition = TextElements.Next(Text, _cursorPosition);
                     _selectionActive = _cursorPosition;
                 }
                 else
                 {
-                    _cursorPosition++;
+                    _cursorPosition = TextElements.Next(Text, _cursorPosition);
                     ClearSelection();
                 }
             }
@@ -661,8 +711,8 @@ public class UITextInput : IUIComponent, IAnchoredUIComponent
             else if (_cursorPosition > 0)
             {
                 PushUndoState();
-                int newCursor = _cursorPosition - 1;
-                Text = Text.Remove(_cursorPosition - 1, 1);
+                int newCursor = TextElements.Previous(Text, _cursorPosition);
+                Text = Text.Remove(newCursor, _cursorPosition - newCursor);
                 _cursorPosition = newCursor;
                 OnTextChanged?.Invoke(Text);
             }
@@ -683,7 +733,8 @@ public class UITextInput : IUIComponent, IAnchoredUIComponent
             else if (_cursorPosition < Text.Length)
             {
                 PushUndoState();
-                Text = Text.Remove(_cursorPosition, 1);
+                int cursor = _cursorPosition;
+                Text = Text.Remove(cursor, TextElements.Next(Text, cursor) - cursor);
                 OnTextChanged?.Invoke(Text);
             }
             return;
@@ -707,16 +758,44 @@ public class UITextInput : IUIComponent, IAnchoredUIComponent
                 ClearSelection();
             }
 
-            foreach (char c in textInput)
-            {
-                if ((MaxLength == 0 || Text.Length < MaxLength) && (CharacterFilter == null || CharacterFilter(c)))
-                {
-                    Text = Text.Insert(_cursorPosition, c.ToString());
-                    _cursorPosition++;
-                }
-            }
+            InsertFiltered(textInput);
             OnTextChanged?.Invoke(Text);
         }
+    }
+
+    private void InsertFiltered(string input)
+    {
+        var accepted = new StringBuilder();
+        int count = MaxLength == 0 ? 0 : TextElements.Count(Text);
+        int position = 0;
+
+        while (position < input.Length)
+        {
+            var element = input.AsSpan(position, StringInfo.GetNextTextElementLength(input.AsSpan(position)));
+            position += element.Length;
+
+            if (MaxLength != 0 && count >= MaxLength) break;
+            if (CharacterFilter != null && !PassesFilter(element)) continue;
+
+            accepted.Append(element);
+            count++;
+        }
+
+        if (accepted.Length == 0) return;
+
+        int newCursor = _cursorPosition + accepted.Length;
+        Text = Text.Insert(_cursorPosition, accepted.ToString());
+        _cursorPosition = newCursor;
+    }
+
+    private bool PassesFilter(ReadOnlySpan<char> element)
+    {
+        foreach (char c in element)
+        {
+            if (!CharacterFilter!(c)) return false;
+        }
+
+        return true;
     }
 
     private void PushUndoState()
@@ -743,7 +822,7 @@ public class UITextInput : IUIComponent, IAnchoredUIComponent
         _redoStack.Push((Text, _cursorPosition));
         var (text, cursor) = _undoStack.Pop();
         Text = text;
-        _cursorPosition = Math.Clamp(cursor, 0, Text.Length);
+        _cursorPosition = TextElements.Snap(Text, cursor);
         ClearSelection();
         OnTextChanged?.Invoke(Text);
     }
@@ -757,7 +836,7 @@ public class UITextInput : IUIComponent, IAnchoredUIComponent
         _undoStack.Push((Text, _cursorPosition));
         var (text, cursor) = _redoStack.Pop();
         Text = text;
-        _cursorPosition = Math.Clamp(cursor, 0, Text.Length);
+        _cursorPosition = TextElements.Snap(Text, cursor);
         ClearSelection();
         OnTextChanged?.Invoke(Text);
     }
@@ -804,8 +883,9 @@ public class UITextInput : IUIComponent, IAnchoredUIComponent
     }
 
     /// <summary>
-    /// Returns the character index closest to <paramref name="screenX"/> given the current
-    /// scroll offset. Used to position the cursor on mouse click or drag.
+    /// Returns the <see cref="Text"/> index of the character boundary closest to
+    /// <paramref name="screenX"/> given the current scroll offset. Used to position the cursor on
+    /// mouse click or drag.
     /// <paramref name="displayText"/> should be <see cref="GetDisplayText()"/> so that
     /// password-masked fields are measured correctly.
     /// Widths are accumulated incrementally (O(n) measurements instead of O(n²)).
@@ -817,21 +897,22 @@ public class UITextInput : IUIComponent, IAnchoredUIComponent
         float localX = screenX - Position.X - TextPadding + _textScrollOffset;
         localX = Math.Max(0f, localX);
 
+        var textBounds = TextElements.GetBoundaries(_text);
+        var displayBounds = IsPassword ? TextElements.GetBoundaries(displayText) : textBounds;
+
         float prevWidth = 0f;
-        for (int i = 1; i <= displayText.Length; i++)
+        for (int i = 1; i < displayBounds.Length; i++)
         {
-            float width = Font == null
-                ? renderer.MeasureText(displayText[..i]).X
-                : renderer.MeasureText(displayText[..i], new TextRenderOptions { Font = Font }).X;
+            float width = MeasureWidth(renderer, displayText[..displayBounds[i]]);
 
             float midpoint = (prevWidth + width) / 2f;
             if (localX < midpoint)
-                return i - 1;
+                return textBounds[i - 1];
 
             prevWidth = width;
         }
 
-        return displayText.Length;
+        return _text.Length;
     }
 
     /// <summary>

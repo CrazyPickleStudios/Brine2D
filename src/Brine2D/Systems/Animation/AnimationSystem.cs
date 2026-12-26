@@ -175,7 +175,7 @@ public class AnimationSystem : UpdateSystemBase
                 : sprite.SourceRect,
             DrawOffset = (mask & AnimationLayerMask.SourceRect) != 0
                 ? outgoingFrame.DrawOffset
-                : sprite.Offset,
+                : sprite.FrameOffset,
             Origin = (mask & AnimationLayerMask.Origin) != 0
                 ? outgoingFrame.Origin
                 : sprite.Origin,
@@ -211,7 +211,7 @@ public class AnimationSystem : UpdateSystemBase
         if ((mask & AnimationLayerMask.SourceRect) != 0 && weight >= 0.5f)
         {
             sprite.SourceRect = frame.SourceRect;
-            sprite.Offset = frame.DrawOffset;
+            sprite.FrameOffset = frame.DrawOffset;
         }
 
         if ((mask & AnimationLayerMask.Origin) != 0)
@@ -250,7 +250,7 @@ public class AnimationSystem : UpdateSystemBase
         if ((mask & AnimationLayerMask.SourceRect) != 0 && weight >= 0.5f)
         {
             sprite.SourceRect = frame.SourceRect;
-            sprite.Offset = frame.DrawOffset;
+            sprite.FrameOffset = frame.DrawOffset;
         }
 
         if ((mask & AnimationLayerMask.Origin) != 0)

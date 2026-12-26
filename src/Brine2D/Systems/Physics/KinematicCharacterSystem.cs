@@ -33,11 +33,17 @@ public class KinematicCharacterSystem : FixedUpdateSystemBase
     // Small outward skin used for proximity probes so the shape doesn't start inside the surface.
     private const float ProbeSkin = 2f;
 
+    // Overlaps shallower than this are treated as touching contact, not penetration.
+    private const float MinDepenetration = 0.25f;
+
+    private const int DepenetrationIterations = 8;
+
     private readonly PhysicsWorld _physicsWorld;
     private readonly bool _isPostStep;
     private readonly ILogger<KinematicCharacterSystem> _logger;
     private CachedEntityQuery<KinematicCharacterBody, PhysicsBodyComponent, TransformComponent>? _query;
     private readonly List<ContactPair> _dynamicContactBuffer = [];
+    private readonly List<OverlapHit> _overlapBuffer = [];
     private readonly HashSet<PhysicsBodyComponent> _probedBodies = new(ReferenceEqualityComparer.Instance);
 
     protected override void Dispose(bool disposing)
@@ -82,6 +88,7 @@ public class KinematicCharacterSystem : FixedUpdateSystemBase
 
             ApplyPlatformCarry(character, body, transform, dt);
             character.FloorBody = null;
+            Depenetrate(character, body, transform);
 
             // MoveAndCollide is consumed unconditionally so it never carries over when dt == 0.
             if (character.PendingMoveAndCollide is { } motion)
@@ -224,7 +231,9 @@ public class KinematicCharacterSystem : FixedUpdateSystemBase
                 if (vDotN < 0f)
                 {
                     if (character.EnableDebugLogging)
-                        _logger.LogDebug("PreDeflect: normal={Normal} vDotN={VDotN:F3} contact={Contact}", velocity -= vDotN * n);
+                        _logger.LogDebug("PreDeflect: normal={Normal} vDotN={VDotN:F3} contact={Contact}", n, vDotN, contact.Other?.Entity?.Name ?? "static");
+
+                    velocity -= vDotN * n;
                 }
             }
 
@@ -777,6 +786,9 @@ public class KinematicCharacterSystem : FixedUpdateSystemBase
 
     private ShapeCastHit? ShapeCastPolygon(PolygonShape polygon, float rotation, Vector2 bodyOrigin,
         Vector2 direction, float maxDistance, PhysicsQueryFilter filter)
+        => _physicsWorld.ShapeCastClosest(GetPolygonWorldVertices(polygon, rotation, bodyOrigin), direction, maxDistance, filter);
+
+    private static Vector2[] GetPolygonWorldVertices(PolygonShape polygon, float rotation, Vector2 bodyOrigin)
     {
         var vertices = polygon.VerticesSpan;
         var worldVerts = new Vector2[vertices.Length];
@@ -790,7 +802,124 @@ public class KinematicCharacterSystem : FixedUpdateSystemBase
             worldVerts[i] = origin + new Vector2(lv.X * cos - lv.Y * sin, lv.X * sin + lv.Y * cos);
         }
 
-        return _physicsWorld.ShapeCastClosest(worldVerts, direction, maxDistance, filter);
+        return worldVerts;
+    }
+
+    /// <summary>
+    /// Pushes the character out of any static or kinematic solid it starts inside. Shape casts
+    /// ignore shapes they start inside, so without this a character that overlaps the floor by more
+    /// than <see cref="ProbeSkin"/> is invisible to every probe and falls straight through.
+    /// </summary>
+    private void Depenetrate(KinematicCharacterBody character, PhysicsBodyComponent body, TransformComponent transform)
+    {
+        float maxDistance = character.MaxDepenetration;
+        if (maxDistance <= MinDepenetration) return;
+
+        var filter = BuildCastFilter(body);
+        float rotation = transform.Rotation;
+        var position = transform.Position;
+
+        if (!OverlapsSolid(body, position, rotation, filter)) return;
+
+        var upDir = ResolveUpDirection(character);
+        var sideDir = new Vector2(upDir.Y, -upDir.X);
+
+        Span<Vector2> candidates = [upDir, sideDir, -sideDir, -upDir];
+
+        var bestDir = Vector2.Zero;
+        float bestDistance = float.MaxValue;
+
+        foreach (var dir in candidates)
+        {
+            if (OverlapsSolid(body, position + dir * maxDistance, rotation, filter))
+                continue;
+
+            float low = 0f;
+            float high = maxDistance;
+            for (int i = 0; i < DepenetrationIterations; i++)
+            {
+                float mid = (low + high) * 0.5f;
+                if (OverlapsSolid(body, position + dir * mid, rotation, filter))
+                    low = mid;
+                else
+                    high = mid;
+            }
+
+            if (high < bestDistance)
+            {
+                bestDistance = high;
+                bestDir = dir;
+            }
+        }
+
+        if (bestDir == Vector2.Zero || bestDistance < MinDepenetration) return;
+
+        transform.Position = position + bestDir * bestDistance;
+
+        if (character.EnableDebugLogging)
+            _logger.LogDebug("Depenetrate: dir={Direction} distance={Distance:F3} newPos={NewPosition}",
+                bestDir, bestDistance, transform.Position);
+    }
+
+    private Vector2 ResolveUpDirection(KinematicCharacterBody character)
+    {
+        if (character.UpDirection is { } up)
+            return Vector2.Normalize(up);
+
+        var gravity = _physicsWorld.Gravity;
+        float gravityLen = gravity.Length();
+        return gravityLen > 0f ? -gravity / gravityLen : new Vector2(0f, -1f);
+    }
+
+    private bool OverlapsSolid(PhysicsBodyComponent body, Vector2 position, float rotation, PhysicsQueryFilter filter)
+    {
+        var bodyOrigin = position + body.Offset;
+        if (OverlapsSolidShape(body.Shape, bodyOrigin, rotation, filter))
+            return true;
+
+        foreach (var sub in body.SubShapes)
+        {
+            if (sub.IsTrigger) continue;
+            if (OverlapsSolidShape(sub.Definition, bodyOrigin, rotation, filter))
+                return true;
+        }
+
+        return false;
+    }
+
+    private bool OverlapsSolidShape(ShapeDefinition? shape, Vector2 bodyOrigin, float rotation, PhysicsQueryFilter filter)
+    {
+        switch (shape)
+        {
+            case CircleShape circle:
+                _physicsWorld.OverlapCircleAll(bodyOrigin + circle.Offset, circle.Radius, _overlapBuffer, filter);
+                break;
+            case CapsuleShape capsule:
+                _physicsWorld.OverlapCapsuleAll(
+                    bodyOrigin + capsule.Offset + capsule.Center1,
+                    bodyOrigin + capsule.Offset + capsule.Center2,
+                    capsule.Radius, _overlapBuffer, filter);
+                break;
+            case BoxShape box:
+                _physicsWorld.OverlapBoxAll(bodyOrigin + box.Offset, box.Width / 2f, box.Height / 2f,
+                    box.Angle + rotation, _overlapBuffer, filter);
+                break;
+            case PolygonShape polygon:
+                _physicsWorld.OverlapPolygonAll(GetPolygonWorldVertices(polygon, rotation, bodyOrigin), _overlapBuffer, filter);
+                break;
+            default:
+                return false;
+        }
+
+        foreach (var hit in _overlapBuffer)
+        {
+            // One-way platforms are passable and dynamic bodies are resolved by Box2D contacts.
+            if (hit.Component is null
+                || (hit.Component.BodyType != PhysicsBodyType.Dynamic && !hit.Component.IsOneWayPlatform))
+                return true;
+        }
+
+        return false;
     }
 
     private ShapeCastHit? FallbackRaycast(Vector2 direction, Vector2 origin, float maxDistance,

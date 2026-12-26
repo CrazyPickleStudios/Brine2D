@@ -1,4 +1,5 @@
 using System.Numerics;
+using Brine2D.Core;
 
 namespace Brine2D.Input;
 
@@ -35,12 +36,29 @@ public interface IInputContext : IDisposable
     bool IsAnyKeyPressed();
 
     /// <summary>
-    /// Gets the current mouse position in window coordinates.
+    /// Gets the current mouse position in game coordinates.
     /// </summary>
+    /// <remarks>
+    /// When a fixed design resolution is configured (for example through <c>AddLetterbox</c>), this is the
+    /// position in design space, already corrected for letterbox bars, scaling and window size. Otherwise it is
+    /// the position in window coordinates. Use <see cref="WindowMousePosition"/> for the raw window position.
+    /// </remarks>
     Vector2 MousePosition { get; }
 
     /// <summary>
-    /// Gets the mouse movement delta since last frame.
+    /// Gets the current mouse position in raw window coordinates, ignoring any design resolution mapping.
+    /// </summary>
+    Vector2 WindowMousePosition => MousePosition;
+
+    /// <summary>
+    /// Gets whether the mouse is over the game area. Always <see langword="true"/> unless a fixed
+    /// design resolution is configured and the cursor is over a letterbox or pillarbox bar.
+    /// </summary>
+    bool IsMouseInViewport => true;
+
+    /// <summary>
+    /// Gets the mouse movement delta since last frame, in game coordinates (see <see cref="MousePosition"/>).
+    /// In relative mouse mode the raw device delta is returned.
     /// </summary>
     Vector2 MouseDelta { get; }
 
@@ -226,6 +244,32 @@ public interface IInputContext : IDisposable
     /// This properly handles Unicode, IME, and keyboard layouts.
     /// </summary>
     string GetTextInput();
+
+    /// <summary>
+    /// Gets the text an input method (IME) is composing but has not confirmed yet, for example the
+    /// pinyin or kana typed before a character is chosen. Empty when nothing is being composed.
+    /// Only filled when <c>RenderingOptions.InlineImeComposition</c> is enabled; the confirmed text arrives
+    /// through <see cref="GetTextInput"/>. Text fields should draw it at the caret, underlined.
+    /// The default implementation returns an empty string.
+    /// </summary>
+    string ImeComposition => string.Empty;
+
+    /// <summary>
+    /// Gets the position inside <see cref="ImeComposition"/> (in UTF-16 code units) where newly typed
+    /// text will be inserted, so the caret can be drawn there.
+    /// The default implementation returns 0.
+    /// </summary>
+    int ImeCompositionCursor => 0;
+
+    /// <summary>
+    /// Tells the operating system where the focused text field is, so the input method editor
+    /// (used for Chinese, Japanese, Korean and other languages) places its candidate window next
+    /// to the caret instead of in a corner of the window. Ignored while text input is not active.
+    /// The default implementation does nothing.
+    /// </summary>
+    /// <param name="area">Bounds of the text field in window coordinates.</param>
+    /// <param name="cursorOffsetX">Horizontal offset of the caret from the left edge of <paramref name="area"/>.</param>
+    void SetTextInputArea(Rectangle area, float cursorOffsetX) { }
 
     /// <summary>
     /// Returns true if backspace was pressed this frame, including key repeats.

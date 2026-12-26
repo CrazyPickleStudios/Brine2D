@@ -142,6 +142,41 @@ public abstract class SceneBase
     protected internal virtual void OnRender(GameTime gameTime) { }
 
     /// <summary>
+    /// Called every frame after post-processing has been applied to everything drawn in
+    /// <see cref="OnRender"/>. Draw content that must stay unaffected by scene post-processing and
+    /// scale with the game image here, for example fades and in-world HUD.
+    /// </summary>
+    /// <remarks>
+    /// Drawing here is in design space (the fixed design resolution when <c>AddLetterbox</c> is
+    /// used, otherwise window pixels), matching <see cref="IInputContext.MousePosition"/>.
+    /// <see cref="IRenderer.Camera"/> is <see langword="null"/> for the duration of this call, so
+    /// coordinates are screen-space. The result is scaled to the window together with the scene, so it
+    /// looks soft at window sizes larger than the design resolution. Use <see cref="OnRenderUI"/> for
+    /// text and interface that should stay sharp.
+    /// </remarks>
+    protected internal virtual void OnRenderOverlay(GameTime gameTime) { }
+
+    /// <summary>
+    /// Called every frame after the scaled frame (scene, post-processing and overlay) has been
+    /// presented to the window. Draw UI here: it is not post-processed and is rasterized at the native
+    /// window resolution, so lines, fills, sprites and text stay sharp at any window size.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Coordinates are still design units, matching <see cref="IInputContext.MousePosition"/>, so layout and
+    /// input need no conversion. <see cref="IRenderer.Camera"/> is <see langword="null"/> for the
+    /// duration of this call.
+    /// </para>
+    /// <para>
+    /// Draws are not clipped to the game image and can extend into the letterbox bars; use
+    /// <c>IViewport.Layout.VisibleDesignBounds</c> to anchor to the window edges. Scissor rects are
+    /// limited to the design area. Without a fixed design resolution this behaves like
+    /// <see cref="OnRenderOverlay"/>.
+    /// </para>
+    /// </remarks>
+    protected internal virtual void OnRenderUI(GameTime gameTime) { }
+
+    /// <summary>
     /// Called when exiting the scene (before unloading).
     /// Called on the main thread. SDL3-backed services (Renderer, Input, Audio) are still
     /// available here — use this for any cleanup that requires them.

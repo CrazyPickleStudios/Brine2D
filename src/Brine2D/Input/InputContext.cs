@@ -2,7 +2,9 @@ using System.Diagnostics.CodeAnalysis;
 using System.Numerics;
 using System.Text;
 using Brine2D.Common;
+using Brine2D.Core;
 using Brine2D.Events;
+using Brine2D.Rendering;
 using Microsoft.Extensions.Logging;
 
 namespace Brine2D.Input;
@@ -30,7 +32,8 @@ internal sealed class InputContext : IInputContext, IDisposable
     private readonly IEventBus _publicEventBus;
     private readonly IEventBus _internalEventBus;
     private readonly ISDL3WindowProvider? _windowProvider;
-
+    private readonly IViewport? _viewport;
+    private volatile bool _relativeMouseMode;
     private readonly Lock _stateLock = new();
     private readonly List<IDisposable> _subscriptions = [];
 
@@ -56,18 +59,38 @@ internal sealed class InputContext : IInputContext, IDisposable
     private readonly Dictionary<(uint DeviceId, GamepadAxis Axis), bool> _currentAxisActive = new();
 
     private bool            _textInputActive;
+    private (int X, int Y, int W, int H, int Cursor)? _textInputArea;
     private readonly StringBuilder _textInputBuffer        = new();
+    private string          _imeComposition = string.Empty;
+    private int             _imeCompositionCursor;
     private bool            _backspacePressedThisFrame;
     private bool            _returnPressedThisFrame;
     private bool            _deletePressedThisFrame;
 
     private float _gamepadDeadzone = 0.15f;
     
-    public Vector2 MousePosition { get { lock (_stateLock) return _mousePosition; } }
-    public Vector2 MouseDelta { get { lock (_stateLock) return _mouseDelta; } }
+    public Vector2 MousePosition => ToDesign(WindowMousePosition);
+
+    public Vector2 WindowMousePosition { get { lock (_stateLock) return _mousePosition; } }
+
+    public bool IsMouseInViewport => _viewport == null || _viewport.TryWindowToDesign(WindowMousePosition, out _);
+
+    public Vector2 MouseDelta
+    {
+        get
+        {
+            Vector2 raw;
+            lock (_stateLock)
+                raw = _mouseDelta;
+
+            return ToDesignDelta(raw);
+        }
+    }
     public float ScrollWheelDelta { get { lock (_stateLock) return _scrollWheelDelta; } }
     public float ScrollWheelDeltaX { get { lock (_stateLock) return _scrollWheelDeltaX; } }
     public bool IsTextInputActive { get { lock (_stateLock) return _textInputActive; } }
+    public string ImeComposition { get { lock (_stateLock) return _imeComposition; } }
+    public int ImeCompositionCursor { get { lock (_stateLock) return _imeCompositionCursor; } }
 
     public float GamepadDeadzone
     {
@@ -92,19 +115,25 @@ internal sealed class InputContext : IInputContext, IDisposable
     public bool IsRelativeMouseMode
     {
         get => SDL3.SDL.GetWindowRelativeMouseMode(_windowProvider?.Window ?? IntPtr.Zero);
-        set => SDL3.SDL.SetWindowRelativeMouseMode(_windowProvider?.Window ?? IntPtr.Zero, value);
+        set
+        {
+            _relativeMouseMode = value;
+            SDL3.SDL.SetWindowRelativeMouseMode(_windowProvider?.Window ?? IntPtr.Zero, value);
+        }
     }
 
     public InputContext(
         ILogger<InputContext> logger,
         IEventBus publicEventBus,
         IEventBus internalEventBus,
-        ISDL3WindowProvider? windowProvider = null)
+        ISDL3WindowProvider? windowProvider = null,
+        IViewport? viewport = null)
     {
         _logger           = logger           ?? throw new ArgumentNullException(nameof(logger));
         _publicEventBus   = publicEventBus   ?? throw new ArgumentNullException(nameof(publicEventBus));
         _internalEventBus = internalEventBus ?? throw new ArgumentNullException(nameof(internalEventBus));
         _windowProvider   = windowProvider;
+        _viewport         = viewport;
 
         SubscribeToInternalEvents();
         EnumerateGamepads();
@@ -197,6 +226,12 @@ internal sealed class InputContext : IInputContext, IDisposable
         _mousePosition = new Vector2(mx, my);
     }
 
+    private Vector2 ToDesign(Vector2 windowPosition) =>
+        _viewport?.WindowToDesign(windowPosition) ?? windowPosition;
+
+    private Vector2 ToDesignDelta(Vector2 windowDelta) =>
+        _viewport == null || _relativeMouseMode ? windowDelta : _viewport.WindowToDesignDelta(windowDelta);
+
     private void SubscribeToInternalEvents()
     {
         _subscriptions.Add(_internalEventBus.Subscribe<SDL3KeyDownEvent>(OnKeyDown));
@@ -206,6 +241,7 @@ internal sealed class InputContext : IInputContext, IDisposable
         _subscriptions.Add(_internalEventBus.Subscribe<SDL3MouseWheelEvent>(OnMouseWheel));
         _subscriptions.Add(_internalEventBus.Subscribe<SDL3MouseMotionEvent>(OnMouseMotion));
         _subscriptions.Add(_internalEventBus.Subscribe<SDL3TextInputEvent>(OnTextInput));
+        _subscriptions.Add(_internalEventBus.Subscribe<SDL3TextEditingEvent>(OnTextEditing));
         _subscriptions.Add(_internalEventBus.Subscribe<SDL3GamepadButtonDownEvent>(OnGamepadButtonDown));
         _subscriptions.Add(_internalEventBus.Subscribe<SDL3GamepadButtonUpEvent>(OnGamepadButtonUp));
         _subscriptions.Add(_internalEventBus.Subscribe<SDL3GamepadAddedEvent>(OnGamepadAdded));
@@ -301,7 +337,7 @@ internal sealed class InputContext : IInputContext, IDisposable
             position = _mousePosition;
         }
 
-        _publicEventBus.Publish(new MouseButtonPressedEvent(button, position));
+        _publicEventBus.Publish(new MouseButtonPressedEvent(button, ToDesign(position)));
     }
 
     private void OnMouseButtonUp(SDL3MouseButtonUpEvent evt)
@@ -317,7 +353,7 @@ internal sealed class InputContext : IInputContext, IDisposable
             position = _mousePosition;
         }
 
-        _publicEventBus.Publish(new MouseButtonReleasedEvent(button, position));
+        _publicEventBus.Publish(new MouseButtonReleasedEvent(button, ToDesign(position)));
     }
 
     private void OnMouseWheel(SDL3MouseWheelEvent evt)
@@ -343,7 +379,7 @@ internal sealed class InputContext : IInputContext, IDisposable
             position       = _mousePosition;
         }
 
-        _publicEventBus.Publish(new MouseMovedEvent(position, delta));
+        _publicEventBus.Publish(new MouseMovedEvent(ToDesign(position), ToDesignDelta(delta)));
     }
 
     [ExcludeFromCodeCoverage(Justification = "Requires SDL3 text input and PointerToString.")]
@@ -359,10 +395,56 @@ internal sealed class InputContext : IInputContext, IDisposable
                 {
                     _textInputBuffer.Append(text);
                 }
+
+                ClearImeComposition();
             }
 
             _logger.LogTrace("Text input: {Text}", text);
         }
+    }
+
+    [ExcludeFromCodeCoverage(Justification = "Requires SDL3 text editing and PointerToString.")]
+    private void OnTextEditing(SDL3TextEditingEvent evt)
+    {
+        var text = SDL3.SDL.PointerToString(evt.EditEvent.Text) ?? string.Empty;
+        SetImeComposition(text, evt.EditEvent.Start);
+    }
+
+    /// <summary>
+    /// Stores the current IME composition. <paramref name="cursorInCharacters"/> counts Unicode characters
+    /// (as SDL reports it) and is converted to a UTF-16 index; a negative value places the caret at the end.
+    /// </summary>
+    internal void SetImeComposition(string text, int cursorInCharacters)
+    {
+        lock (_stateLock)
+        {
+            if (!_textInputActive)
+            {
+                ClearImeComposition();
+                return;
+            }
+
+            _imeComposition = text;
+            _imeCompositionCursor = ToUtf16Index(text, cursorInCharacters);
+        }
+    }
+
+    private void ClearImeComposition()
+    {
+        _imeComposition = string.Empty;
+        _imeCompositionCursor = 0;
+    }
+
+    private static int ToUtf16Index(string text, int characters)
+    {
+        if (characters < 0)
+            return text.Length;
+
+        int index = 0;
+        for (int i = 0; i < characters && index < text.Length; i++)
+            index += char.IsHighSurrogate(text[index]) && index + 1 < text.Length ? 2 : 1;
+
+        return index;
     }
 
     private void OnGamepadButtonDown(SDL3GamepadButtonDownEvent evt)
@@ -703,6 +785,8 @@ internal sealed class InputContext : IInputContext, IDisposable
         {
             if (_textInputActive) return;
             _textInputActive = true;
+            _textInputArea = null;
+            ClearImeComposition();
         }
 
         SDL3.SDL.StartTextInput(_windowProvider?.Window ?? IntPtr.Zero);
@@ -716,6 +800,7 @@ internal sealed class InputContext : IInputContext, IDisposable
         {
             if (!_textInputActive) return;
             _textInputActive = false;
+            ClearImeComposition();
         }
 
         SDL3.SDL.StopTextInput(_windowProvider?.Window ?? IntPtr.Zero);
@@ -723,6 +808,40 @@ internal sealed class InputContext : IInputContext, IDisposable
     }
 
     public string GetTextInput()     { lock (_stateLock) return _textInputBuffer.ToString(); }
+
+    [ExcludeFromCodeCoverage(Justification = "Requires SDL3 text input subsystem.")]
+    public void SetTextInputArea(Rectangle area, float cursorOffsetX)
+    {
+        var window = _windowProvider?.Window ?? IntPtr.Zero;
+        if (window == IntPtr.Zero) return;
+
+        if (_viewport is { IsFixedResolution: true })
+        {
+            var topLeft = _viewport.DesignToWindow(new Vector2(area.X, area.Y));
+            var bottomRight = _viewport.DesignToWindow(new Vector2(area.X + area.Width, area.Y + area.Height));
+            var origin = _viewport.DesignToWindow(Vector2.Zero);
+            var cursor = _viewport.DesignToWindow(new Vector2(cursorOffsetX, 0f));
+
+            area = new Rectangle(topLeft.X, topLeft.Y, bottomRight.X - topLeft.X, bottomRight.Y - topLeft.Y);
+            cursorOffsetX = cursor.X - origin.X;
+        }
+
+        var key = (
+            (int)MathF.Round(area.X),
+            (int)MathF.Round(area.Y),
+            (int)MathF.Round(area.Width),
+            (int)MathF.Round(area.Height),
+            (int)MathF.Round(cursorOffsetX));
+
+        lock (_stateLock)
+        {
+            if (!_textInputActive || _textInputArea == key) return;
+            _textInputArea = key;
+        }
+
+        var rect = new SDL3.SDL.Rect { X = key.Item1, Y = key.Item2, W = key.Item3, H = key.Item4 };
+        SDL3.SDL.SetTextInputArea(window, ref rect, key.Item5);
+    }
     public bool IsBackspacePressed() { lock (_stateLock) return _backspacePressedThisFrame; }
     public bool IsReturnPressed()    { lock (_stateLock) return _returnPressedThisFrame; }
     public bool IsDeletePressed()    { lock (_stateLock) return _deletePressedThisFrame; }

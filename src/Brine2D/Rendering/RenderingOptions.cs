@@ -73,5 +73,41 @@ public sealed class RenderingOptions
     [Range(1, 8, ErrorMessage = "MsaaSamples must be 1 (no MSAA) or a power of two up to 8")]
     public int MsaaSamples { get; set; } = 1;
 
+    /// <summary>
+    /// Paths to font files used for characters the default font cannot draw (for example CJK).
+    /// Fonts are tried in order, before any system fallback fonts, and are loaded at the default font's size.
+    /// Use this to bundle a font with your game, or to choose a regional CJK variant: the same Han
+    /// character looks different in Chinese, Japanese and Korean fonts, so the first font listed
+    /// that contains a character decides its shape. Missing files are skipped with a warning.
+    /// </summary>
+    public List<string> FallbackFontPaths { get; set; } = [];
+
+    /// <summary>
+    /// Appends fonts installed on the operating system (CJK, symbols, emoji) after
+    /// <see cref="FallbackFontPaths"/>, so text in other languages renders without bundling a font.
+    /// Default: <see langword="true"/>. Disable for fully reproducible output across machines.
+    /// </summary>
+    public bool UseSystemFallbackFonts { get; set; } = true;
+
+    /// <summary>
+    /// BCP 47 language tag of the text your game shows, for example <c>"ja"</c>, <c>"ko"</c>,
+    /// <c>"zh-Hans"</c> or <c>"zh-Hant"</c>. Chinese, Japanese and Korean share Han characters that are
+    /// drawn differently in each language, so this picks the matching system font first and tells the
+    /// shaper which language rules to use. Leave <see langword="null"/> for the default order.
+    /// Has no effect on fonts listed in <see cref="FallbackFontPaths"/>, which always come first.
+    /// </summary>
+    public string? Language { get; set; }
+
+    /// <summary>
+    /// Draws the input method's in-progress composition text (the underlined text typed before a
+    /// Chinese, Japanese or Korean character is confirmed) inside <see cref="UI.UITextInput"/> and
+    /// <see cref="UI.UITextArea"/> instead of in a separate operating system window. This also works
+    /// in exclusive fullscreen, where native IME windows can be hidden. The candidate list is still drawn
+    /// by the operating system. Applied when SDL starts, so changes after startup are ignored.
+    /// Disable it if your game has custom text fields that do not draw
+    /// <see cref="Input.IInputContext.ImeComposition"/>. Default: <see langword="true"/>.
+    /// </summary>
+    public bool InlineImeComposition { get; set; } = true;
+
     public Color ClearColor { get; set; } = Color.FromArgb(255, 52, 78, 65);
 }

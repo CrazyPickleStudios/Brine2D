@@ -799,6 +799,43 @@ public class UITests
         Assert.True(canvas.AutoResizeToWindow);
     }
 
+    [Fact]
+    public void UICanvas_AutoResizeToWindow_WithFixedViewport_KeepsDesignSize()
+    {
+        var eventBus = new EventBus();
+        var viewport = new Brine2D.Rendering.Viewport(
+            new Brine2D.Rendering.SDL.PostProcessing.LetterboxDesignResolution(1280, 720), 1920, 1080);
+        var canvas = new UICanvas(MakeInput(), eventBus, viewport)
+        {
+            AutoResizeToWindow = true
+        };
+
+        eventBus.Publish(new WindowResizedEvent(800, 600));
+
+        Assert.Equal(new Vector2(1280f, 720f), canvas.ScreenSize);
+    }
+
+    [Fact]
+    public void UICanvas_AutoResizeToWindow_WithNonFixedViewport_TracksWindow()
+    {
+        var eventBus = new EventBus();
+        var viewport = new Brine2D.Rendering.Viewport(null, 1920, 1080);
+        var canvas = new UICanvas(MakeInput(), eventBus, viewport)
+        {
+            AutoResizeToWindow = true
+        };
+
+        eventBus.Publish(new WindowResizedEvent(800, 600));
+
+        Assert.Equal(new Vector2(800f, 600f), canvas.ScreenSize);
+    }
+
+    [Fact]
+    public void UICanvas_ViewportConstructor_NullViewport_Throws()
+    {
+        Assert.Throws<ArgumentNullException>(() => new UICanvas(MakeInput(), new EventBus(), null!));
+    }
+
     #endregion
 
     #region UIPanel
@@ -1724,6 +1761,559 @@ public class UITests
 
         textInput.Text.Should().Be("ac");
         textInput.CursorPosition.Should().Be(1);
+    }
+
+    #endregion
+
+    #region UITextInput — multi-unit characters and IME area
+
+    private const string Emoji = "\U0001F600";
+
+    private static IRenderer MakeTenPixelRenderer()
+    {
+        var renderer = Substitute.For<IRenderer>();
+        renderer.MeasureText(default(string)!).ReturnsForAnyArgs(call => new Vector2(call.Arg<string>().Length * 10f, 16f));
+        renderer.MeasureText(default(string)!, default(TextRenderOptions)).ReturnsForAnyArgs(call => new Vector2(call.ArgAt<string>(0).Length * 10f, 16f));
+        return renderer;
+    }
+
+    private static (UITextInput field, IInputContext input) FocusedField(string text, int cursor)
+    {
+        var input = Substitute.For<IInputContext>();
+        var field = new UITextInput(Vector2.Zero, new Vector2(200f, 30f)) { Text = text };
+        field.SetFocused(true, input);
+        field.CursorPosition = cursor;
+        return (field, input);
+    }
+
+    [Fact]
+    public void UITextInput_Backspace_AfterEmoji_RemovesWholeCharacter()
+    {
+        var (field, input) = FocusedField("a" + Emoji, 3);
+        input.IsBackspacePressed().Returns(true);
+
+        field.HandleTextInput(input);
+
+        field.Text.Should().Be("a");
+        field.CursorPosition.Should().Be(1);
+    }
+
+    [Fact]
+    public void UITextInput_Delete_BeforeEmoji_RemovesWholeCharacter()
+    {
+        var (field, input) = FocusedField("a" + Emoji + "b", 1);
+        input.IsDeletePressed().Returns(true);
+
+        field.HandleTextInput(input);
+
+        field.Text.Should().Be("ab");
+        field.CursorPosition.Should().Be(1);
+    }
+
+    [Fact]
+    public void UITextInput_LeftArrow_OverEmoji_MovesPastBothUnits()
+    {
+        var (field, input) = FocusedField("a" + Emoji, 3);
+        input.IsKeyPressed(Key.Left).Returns(true);
+
+        field.HandleTextInput(input);
+
+        field.CursorPosition.Should().Be(1);
+    }
+
+    [Fact]
+    public void UITextInput_RightArrow_OverEmoji_MovesPastBothUnits()
+    {
+        var (field, input) = FocusedField("a" + Emoji, 1);
+        input.IsKeyPressed(Key.Right).Returns(true);
+
+        field.HandleTextInput(input);
+
+        field.CursorPosition.Should().Be(3);
+    }
+
+    [Fact]
+    public void UITextInput_ShiftLeft_OverEmoji_SelectsWholeCharacter()
+    {
+        var (field, input) = FocusedField("a" + Emoji, 3);
+        input.IsKeyPressed(Key.Left).Returns(true);
+        input.IsKeyDown(Key.LeftShift).Returns(true);
+
+        field.HandleTextInput(input);
+
+        field.GetSelectionRangeForTest().Should().Be((1, 3));
+    }
+
+    [Fact]
+    public void UITextInput_CursorPosition_InsideSurrogatePair_IsMovedToItsStart()
+    {
+        var field = new UITextInput(Vector2.Zero, new Vector2(200f, 30f)) { Text = "a" + Emoji };
+
+        field.CursorPosition = 2;
+
+        field.CursorPosition.Should().Be(1);
+    }
+
+    [Fact]
+    public void UITextInput_TypingEmoji_InsertsWholeCharacterAndAdvancesCursor()
+    {
+        var (field, input) = FocusedField("ab", 1);
+        SetupTyping(input, Emoji);
+
+        field.HandleTextInput(input);
+
+        field.Text.Should().Be("a" + Emoji + "b");
+        field.CursorPosition.Should().Be(3);
+    }
+
+    [Fact]
+    public void UITextInput_TypingCombiningMark_AfterBase_KeepsCursorAfterCluster()
+    {
+        var (field, input) = FocusedField("e", 1);
+        SetupTyping(input, "\u0301");
+
+        field.HandleTextInput(input);
+
+        field.Text.Should().Be("e\u0301");
+        field.CursorPosition.Should().Be(2);
+    }
+
+    [Fact]
+    public void UITextInput_MaxLength_CountsUserPerceivedCharacters()
+    {
+        var (field, input) = FocusedField(string.Empty, 0);
+        field.MaxLength = 2;
+        SetupTyping(input, Emoji + Emoji + Emoji);
+
+        field.HandleTextInput(input);
+
+        field.Text.Should().Be(Emoji + Emoji);
+    }
+
+    [Fact]
+    public void UITextInput_Paste_MaxLength_NeverSplitsSurrogatePair()
+    {
+        var (field, input) = FocusedField("a", 1);
+        field.MaxLength = 2;
+        input.IsKeyDown(Key.LeftControl).Returns(true);
+        input.IsKeyPressed(Key.V).Returns(true);
+        input.GetClipboardText().Returns(Emoji + "z");
+
+        field.HandleTextInput(input);
+
+        field.Text.Should().Be("a" + Emoji);
+    }
+
+    [Fact]
+    public void UITextInput_CharacterFilter_RejectsAndAcceptsWholeCharacters()
+    {
+        var (field, input) = FocusedField(string.Empty, 0);
+        field.CharacterFilter = c => c != 'x';
+        SetupTyping(input, "a" + Emoji + "x" + "b");
+
+        field.HandleTextInput(input);
+
+        field.Text.Should().Be("a" + Emoji + "b");
+    }
+
+    [Fact]
+    public void UITextInput_CharacterFilter_DigitsOnly_RejectsEmoji()
+    {
+        var (field, input) = FocusedField(string.Empty, 0);
+        field.CharacterFilter = char.IsDigit;
+        SetupTyping(input, "1" + Emoji + "2");
+
+        field.HandleTextInput(input);
+
+        field.Text.Should().Be("12");
+    }
+
+    [Fact]
+    public void UITextInput_Password_MasksOncePerUserPerceivedCharacter()
+    {
+        var renderer = MakeRenderer(new Vector2(10f, 16f));
+        var field = new UITextInput(Vector2.Zero, new Vector2(300f, 30f))
+        {
+            Text = "a" + Emoji + "b",
+            IsPassword = true
+        };
+
+        field.Render(renderer);
+
+        renderer.Received().DrawText(
+            Arg.Is<string>(s => s == "***"),
+            Arg.Any<float>(), Arg.Any<float>(), Arg.Any<Color>());
+    }
+
+    [Fact]
+    public void UITextInput_Click_AfterEmoji_PlacesCursorAfterWholeCharacter()
+    {
+        var renderer = MakeTenPixelRenderer();
+        var field = new UITextInput(Vector2.Zero, new Vector2(200f, 30f)) { Text = "a" + Emoji + "b" };
+
+        // Boundaries are after 1, 3 and 4 units, which measure 10, 30 and 40 pixels.
+        field.SetFocused(true, MakeInput(), clickX: 10f + 25f);
+        field.Render(renderer);
+
+        field.CursorPosition.Should().Be(3);
+    }
+
+    [Fact]
+    public void UITextInput_Click_InPasswordField_MapsMaskIndexBackToTextIndex()
+    {
+        var renderer = MakeTenPixelRenderer();
+        var field = new UITextInput(Vector2.Zero, new Vector2(200f, 30f))
+        {
+            Text = "a" + Emoji + "b",
+            IsPassword = true
+        };
+
+        // Three mask characters measure 10, 20 and 30 pixels; a click at 22 lands after the second.
+        field.SetFocused(true, MakeInput(), clickX: 10f + 22f);
+        field.Render(renderer);
+
+        field.CursorPosition.Should().Be(3);
+    }
+
+    [Fact]
+    public void UITextInput_Render_Focused_ReportsTextInputAreaAtCaret()
+    {
+        var renderer = MakeTenPixelRenderer();
+        var input = Substitute.For<IInputContext>();
+        var field = new UITextInput(new Vector2(10f, 20f), new Vector2(200f, 30f)) { Text = "Hi" };
+        field.SetFocused(true, input);
+
+        field.Render(renderer);
+
+        // Padding (10) plus two 10px characters puts the caret 30px into the field.
+        input.Received().SetTextInputArea(new Rectangle(10f, 20f, 200f, 30f), 30f);
+    }
+
+    private static UITextInput ComposingField(IInputContext input, string text, string composition, int compositionCursor, bool isPassword = false)
+    {
+        input.ImeComposition.Returns(composition);
+        input.ImeCompositionCursor.Returns(compositionCursor);
+        var field = new UITextInput(new Vector2(10f, 20f), new Vector2(200f, 30f)) { Text = text, IsPassword = isPassword };
+        field.SetFocused(true, input);
+        return field;
+    }
+
+    [Fact]
+    public void UITextInput_Render_WithComposition_DrawsCompositionAtTheCaret()
+    {
+        var renderer = MakeTenPixelRenderer();
+        var field = ComposingField(Substitute.For<IInputContext>(), "Hi", "ab", 2);
+
+        field.Render(renderer);
+
+        renderer.Received().DrawText(
+            Arg.Is<string>(s => s == "Hiab"),
+            Arg.Any<float>(), Arg.Any<float>(), Arg.Any<Color>());
+        field.Text.Should().Be("Hi");
+    }
+
+    [Fact]
+    public void UITextInput_Render_WithComposition_InsertsInTheMiddleOfExistingText()
+    {
+        var renderer = MakeTenPixelRenderer();
+        var field = ComposingField(Substitute.For<IInputContext>(), "Hi", "ab", 2);
+        field.CursorPosition = 1;
+
+        field.Render(renderer);
+
+        renderer.Received().DrawText(
+            Arg.Is<string>(s => s == "Habi"),
+            Arg.Any<float>(), Arg.Any<float>(), Arg.Any<Color>());
+    }
+
+    [Fact]
+    public void UITextInput_Render_WithComposition_UnderlinesTheCompositionOnly()
+    {
+        var renderer = MakeTenPixelRenderer();
+        var field = ComposingField(Substitute.For<IInputContext>(), "Hi", "ab", 2);
+
+        field.Render(renderer);
+
+        // Two 10px characters precede the composition, which is two characters wide.
+        renderer.Received().DrawRectangleFilled(40f, Arg.Any<float>(), 20f, 1f, Arg.Any<Color>());
+    }
+
+    [Fact]
+    public void UITextInput_Render_WithComposition_PlacesTheCaretInsideTheComposition()
+    {
+        var renderer = MakeTenPixelRenderer();
+        var input = Substitute.For<IInputContext>();
+        var field = ComposingField(input, "Hi", "abc", 1);
+
+        field.Render(renderer);
+
+        // Padding (10) plus "Hi" and one composed character is 40px from the field edge.
+        input.Received().SetTextInputArea(new Rectangle(10f, 20f, 200f, 30f), 40f);
+    }
+
+    [Fact]
+    public void UITextInput_Render_WithComposition_HidesThePlaceholderOfAnEmptyField()
+    {
+        var renderer = MakeTenPixelRenderer();
+        var field = ComposingField(Substitute.For<IInputContext>(), string.Empty, "ni", 2);
+        field.Placeholder = "Type here";
+
+        field.Render(renderer);
+
+        renderer.DidNotReceive().DrawText(
+            Arg.Is<string>(s => s == "Type here"),
+            Arg.Any<float>(), Arg.Any<float>(), Arg.Any<Color>());
+        renderer.Received().DrawText(
+            Arg.Is<string>(s => s == "ni"),
+            Arg.Any<float>(), Arg.Any<float>(), Arg.Any<Color>());
+    }
+
+    [Fact]
+    public void UITextInput_Render_WithComposition_InPasswordField_MasksTheComposition()
+    {
+        var renderer = MakeTenPixelRenderer();
+        var field = ComposingField(Substitute.For<IInputContext>(), "Hi", "ab", 2, isPassword: true);
+
+        field.Render(renderer);
+
+        renderer.Received().DrawText(
+            Arg.Is<string>(s => s == "****"),
+            Arg.Any<float>(), Arg.Any<float>(), Arg.Any<Color>());
+    }
+
+    [Fact]
+    public void UITextInput_Render_WithoutComposition_DrawsOnlyTheText()
+    {
+        var renderer = MakeTenPixelRenderer();
+        var field = ComposingField(Substitute.For<IInputContext>(), "Hi", string.Empty, 0);
+
+        field.Render(renderer);
+
+        renderer.Received().DrawText(
+            Arg.Is<string>(s => s == "Hi"),
+            Arg.Any<float>(), Arg.Any<float>(), Arg.Any<Color>());
+        renderer.DidNotReceive().DrawRectangleFilled(Arg.Any<float>(), Arg.Any<float>(), Arg.Any<float>(), 1f, Arg.Any<Color>());
+    }
+
+    [Fact]
+    public void UITextInput_Render_Unfocused_IgnoresTheCompositionOfTheInputContext()
+    {
+        var renderer = MakeTenPixelRenderer();
+        var input = Substitute.For<IInputContext>();
+        var field = ComposingField(input, "Hi", "ab", 2);
+        field.SetFocused(false, input);
+
+        field.Render(renderer);
+
+        renderer.Received().DrawText(
+            Arg.Is<string>(s => s == "Hi"),
+            Arg.Any<float>(), Arg.Any<float>(), Arg.Any<Color>());
+    }
+
+    [Fact]
+    public void UITextInput_Render_Unfocused_DoesNotReportTextInputArea()
+    {
+        var renderer = MakeTenPixelRenderer();
+        var input = Substitute.For<IInputContext>();
+        var field = new UITextInput(Vector2.Zero, new Vector2(200f, 30f)) { Text = "Hi" };
+
+        field.Render(renderer);
+
+        input.DidNotReceiveWithAnyArgs().SetTextInputArea(default, default);
+    }
+
+    [Fact]
+    public void UITextInput_Render_AfterFocusLost_StopsReportingTextInputArea()
+    {
+        var renderer = MakeTenPixelRenderer();
+        var input = Substitute.For<IInputContext>();
+        var field = new UITextInput(Vector2.Zero, new Vector2(200f, 30f)) { Text = "Hi" };
+        field.SetFocused(true, input);
+        field.SetFocused(false, input);
+
+        field.Render(renderer);
+
+        input.DidNotReceiveWithAnyArgs().SetTextInputArea(default, default);
+    }
+
+    #endregion
+
+    #region UITextArea — multi-unit characters and IME area
+
+    private static List<string> DrawnTexts(IRenderer renderer) =>
+        renderer.ReceivedCalls()
+            .Where(call => call.GetMethodInfo().Name == nameof(IRenderer.DrawText))
+            .Select(call => (string)call.GetArguments()[0]!)
+            .ToList();
+
+    private static (UITextArea area, IInputContext input) FocusedArea(string text, int cursor)
+    {
+        var input = Substitute.For<IInputContext>();
+        var area = new UITextArea(Vector2.Zero, new Vector2(300f, 100f)) { Text = text };
+        area.SetFocused(true, input);
+        area.CursorPosition = cursor;
+        return (area, input);
+    }
+
+    [Fact]
+    public void UITextArea_Backspace_AfterEmoji_RemovesWholeCharacter()
+    {
+        var (area, input) = FocusedArea("a" + Emoji, 3);
+        input.IsBackspacePressed().Returns(true);
+
+        area.HandleTextInput(input);
+
+        area.Text.Should().Be("a");
+        area.CursorPosition.Should().Be(1);
+    }
+
+    [Fact]
+    public void UITextArea_Delete_BeforeEmoji_RemovesWholeCharacter()
+    {
+        var (area, input) = FocusedArea(Emoji + "b", 0);
+        input.IsDeletePressed().Returns(true);
+
+        area.HandleTextInput(input);
+
+        area.Text.Should().Be("b");
+        area.CursorPosition.Should().Be(0);
+    }
+
+    [Fact]
+    public void UITextArea_ArrowKeys_MoveOverWholeEmoji()
+    {
+        var (area, input) = FocusedArea("a" + Emoji, 1);
+        input.IsKeyPressed(Key.Right).Returns(true);
+
+        area.HandleTextInput(input);
+        area.CursorPosition.Should().Be(3);
+
+        input.IsKeyPressed(Key.Right).Returns(false);
+        input.IsKeyPressed(Key.Left).Returns(true);
+
+        area.HandleTextInput(input);
+        area.CursorPosition.Should().Be(1);
+    }
+
+    [Fact]
+    public void UITextArea_MoveUp_NeverLandsInsideSurrogatePair()
+    {
+        // "a" + emoji is 3 units, so column 2 of the line below falls inside the emoji.
+        var (area, input) = FocusedArea("a" + Emoji + "\nxyz", 6);
+        input.IsKeyPressed(Key.Up).Returns(true);
+
+        area.HandleTextInput(input);
+
+        area.CursorPosition.Should().Be(1);
+    }
+
+    [Fact]
+    public void UITextArea_TypingEmoji_InsertsWholeCharacter()
+    {
+        var (area, input) = FocusedArea("ab", 1);
+        SetupTyping(input, Emoji);
+
+        area.HandleTextInput(input);
+
+        area.Text.Should().Be("a" + Emoji + "b");
+        area.CursorPosition.Should().Be(3);
+    }
+
+    [Fact]
+    public void UITextArea_MaxLength_CountsUserPerceivedCharacters()
+    {
+        var (area, input) = FocusedArea(string.Empty, 0);
+        area.MaxLength = 2;
+        SetupTyping(input, Emoji + Emoji + Emoji);
+
+        area.HandleTextInput(input);
+
+        area.Text.Should().Be(Emoji + Emoji);
+    }
+
+    [Fact]
+    public void UITextArea_Click_AfterEmoji_PlacesCursorAfterWholeCharacter()
+    {
+        var renderer = MakeTenPixelRenderer();
+        var area = new UITextArea(Vector2.Zero, new Vector2(300f, 100f)) { Text = "a" + Emoji + "b" };
+
+        // Text starts at x=6 (padding); boundaries measure 10, 30 and 40 pixels.
+        area.SetFocused(true, MakeInput(), 6f + 25f, 8f);
+        area.Render(renderer);
+
+        area.CursorPosition.Should().Be(3);
+    }
+
+    [Fact]
+    public void UITextArea_Render_Focused_ReportsTextInputAreaForCaretLine()
+    {
+        var renderer = MakeTenPixelRenderer();
+        var input = Substitute.For<IInputContext>();
+        var area = new UITextArea(new Vector2(10f, 20f), new Vector2(300f, 100f)) { Text = "ab\ncd" };
+        area.SetFocused(true, input);
+
+        area.Render(renderer);
+
+        // Caret is at the end of line two: lineY = 20 + 6 + 20, x offset = padding (6) + 20.
+        input.Received().SetTextInputArea(new Rectangle(10f, 46f, 300f, 20f), 26f);
+    }
+
+    [Fact]
+    public void UITextArea_Render_WithComposition_DrawsCompositionOnTheCaretLine()
+    {
+        var renderer = MakeTenPixelRenderer();
+        var input = Substitute.For<IInputContext>();
+        input.ImeComposition.Returns("xy");
+        input.ImeCompositionCursor.Returns(2);
+        var area = new UITextArea(new Vector2(10f, 20f), new Vector2(300f, 100f)) { Text = "ab\ncd" };
+        area.SetFocused(true, input);
+
+        area.Render(renderer);
+
+        DrawnTexts(renderer).Should().Contain("cdxy").And.Contain("ab");
+        area.Text.Should().Be("ab\ncd");
+    }
+
+    [Fact]
+    public void UITextArea_Render_WithComposition_UnderlinesAndPlacesTheCaretAfterIt()
+    {
+        var renderer = MakeTenPixelRenderer();
+        var input = Substitute.For<IInputContext>();
+        input.ImeComposition.Returns("xy");
+        input.ImeCompositionCursor.Returns(2);
+        var area = new UITextArea(new Vector2(10f, 20f), new Vector2(300f, 100f)) { Text = "ab\ncd" };
+        area.SetFocused(true, input);
+
+        area.Render(renderer);
+
+        // Padding (6) plus "cd" is 26px, and the underline spans the two composed characters.
+        renderer.Received().DrawRectangleFilled(26f + 10f, Arg.Any<float>(), 20f, 1f, Arg.Any<Color>());
+        input.Received().SetTextInputArea(new Rectangle(10f, 46f, 300f, 20f), 46f);
+    }
+
+    [Fact]
+    public void UITextArea_Render_WithoutComposition_DrawsPlainLines()
+    {
+        var renderer = MakeTenPixelRenderer();
+        var input = Substitute.For<IInputContext>();
+        var area = new UITextArea(new Vector2(10f, 20f), new Vector2(300f, 100f)) { Text = "ab\ncd" };
+        area.SetFocused(true, input);
+
+        area.Render(renderer);
+
+        DrawnTexts(renderer).Should().Contain("cd").And.NotContain("cdxy");
+    }
+
+    [Fact]
+    public void UITextArea_Render_Unfocused_DoesNotReportTextInputArea()
+    {
+        var renderer = MakeTenPixelRenderer();
+        var input = Substitute.For<IInputContext>();
+        var area = new UITextArea(Vector2.Zero, new Vector2(300f, 100f)) { Text = "ab" };
+
+        area.Render(renderer);
+
+        input.DidNotReceiveWithAnyArgs().SetTextInputArea(default, default);
     }
 
     #endregion

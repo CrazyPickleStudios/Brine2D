@@ -310,18 +310,68 @@ internal sealed class SceneManager : ISceneManager, ISceneLoop, IAsyncDisposable
 
         // Loading screens replace the scene visually. When a transition is active alongside
         // a loading screen, only the loading screen renders beneath the transition overlay.
+        SceneBase? activeScene = null;
         if (_activeLoadingScreen != null)
+        {
+            activeScene = _activeLoadingScreen;
             _activeLoadingScreen.OnRender(gameTime);
+        }
         else if (currentScene != null)
         {
+            activeScene = currentScene;
             currentScene.World.Render(renderer, gameTime);
             currentScene.OnRender(gameTime);
         }
 
-        _activeTransition?.Render(renderer);
-
         renderer.ApplyPostProcessing();
+        RenderOverlay(renderer, activeScene, gameTime);
+        RenderUI(renderer, activeScene, gameTime);
         renderer.EndFrame();
+    }
+
+    /// <summary>
+    /// UI phase: runs after the scaled frame has been presented, so UI is rasterized at the native
+    /// window resolution. The camera is cleared so UI is drawn in screen space.
+    /// </summary>
+    private static void RenderUI(IRenderer renderer, SceneBase? scene, GameTime gameTime)
+    {
+        if (scene == null)
+            return;
+
+        renderer.BeginUIPhase();
+
+        var camera = renderer.Camera;
+        renderer.Camera = null;
+        try
+        {
+            scene.OnRenderUI(gameTime);
+        }
+        finally
+        {
+            renderer.Camera = camera;
+        }
+    }
+
+    /// <summary>
+    /// Overlay phase: runs after scene post-processing so UI and transitions are not affected by
+    /// scene effects. The camera is cleared so overlay content is drawn in screen space.
+    /// </summary>
+    private void RenderOverlay(IRenderer renderer, SceneBase? scene, GameTime gameTime)
+    {
+        if (scene == null && _activeTransition == null)
+            return;
+
+        var camera = renderer.Camera;
+        renderer.Camera = null;
+        try
+        {
+            scene?.OnRenderOverlay(gameTime);
+            _activeTransition?.Render(renderer);
+        }
+        finally
+        {
+            renderer.Camera = camera;
+        }
     }
 
     /// <summary>

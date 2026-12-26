@@ -35,9 +35,11 @@ public sealed unsafe class Box2DDebugDrawSystem : RenderSystemBase, IDisposable
     public override int RenderOrder => SystemRenderOrder.Debug + 1;
 
     /// <summary>
-    /// When set, all debug draw coordinates are transformed through
-    /// <see cref="ICamera.WorldToScreen"/> so shapes align with the game view
-    /// when the camera pans or zooms. Leave <c>null</c> to draw in raw world space.
+    /// Camera used to transform debug draw coordinates through <see cref="ICamera.WorldToScreen"/>
+    /// when the renderer has no camera of its own, for example in an overlay phase where the
+    /// camera is cleared. Ignored while <see cref="IRenderer.Camera"/> is set, because the
+    /// renderer already applies that camera and applying it again would offset the shapes.
+    /// Leave <c>null</c> to draw in raw world space.
     /// </summary>
     public ICamera? Camera { get; set; }
 
@@ -88,7 +90,7 @@ public sealed unsafe class Box2DDebugDrawSystem : RenderSystemBase, IDisposable
         _debugDraw.drawIslands = DrawIslands;
 
         _drawContext.Renderer = renderer;
-        _drawContext.Camera = Camera;
+        _drawContext.Camera = renderer.Camera == null ? Camera : null;
         _drawContext.DrawStrings = DrawStrings;
         _debugDraw.context = (void*)GCHandle.ToIntPtr(_contextHandle);
 

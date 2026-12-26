@@ -126,6 +126,10 @@ internal class SDL3EventPump : IEventPump
                 _internalEventBus.Publish(new SDL3TextInputEvent(evt.Text));
                 break;
 
+            case SDL.EventType.TextEditing:
+                _internalEventBus.Publish(new SDL3TextEditingEvent(evt.Edit));
+                break;
+
             case SDL.EventType.GamepadButtonDown:
                 _internalEventBus.Publish(new SDL3GamepadButtonDownEvent(evt.GButton));
                 break;

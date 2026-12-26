@@ -20,9 +20,10 @@ public readonly struct TextRenderOptions
     public IFont? Font { get; init; }
     
     /// <summary>
-    /// Base font size in points.
+    /// Base font size in points. When null, the size of <see cref="Font"/> is used, or the renderer's
+    /// default font size when no font is set.
     /// </summary>
-    public float FontSize { get; init; } = 16f;
+    public float? FontSize { get; init; }
     
     /// <summary>
     /// Maximum width before wrapping (null = no wrap).
@@ -62,24 +63,25 @@ public readonly struct TextRenderOptions
     public IMarkupParser? MarkupParser { get; init; }
     
     /// <summary>
-    /// Shadow offset (null = no shadow).
+    /// Shadow offset (null = no shadow). When <see cref="OutlineThickness"/> is set, the shadow follows the
+    /// outlined shape, so an offset smaller than the outline thickness is mostly hidden behind the outline.
     /// </summary>
     public Vector2? ShadowOffset { get; init; }
     
     /// <summary>
-    /// Shadow color (only used if ShadowOffset is set).
+    /// Shadow color (only used if ShadowOffset is set). The shadow is stamped from overlapping glyph copies
+    /// when an outline is present, so a translucent color looks more opaque than its alpha suggests.
     /// </summary>
     public Color ShadowColor { get; init; } = new Color(0, 0, 0, 128);
     
     /// <summary>
-    /// Outline thickness in pixels (0 = no outline).
-    /// Not yet implemented — reserved for future use.
+    /// Outline thickness in pixels (0 = no outline). The outline is stamped from glyph copies around
+    /// each character, so a translucent <see cref="OutlineColor"/> shows overlap; use an opaque color.
     /// </summary>
     public float OutlineThickness { get; init; } = 0f;
-    
+
     /// <summary>
     /// Outline color (only used if OutlineThickness &gt; 0).
-    /// Not yet implemented — reserved for future use.
     /// </summary>
     public Color OutlineColor { get; init; } = Color.Black;
 }

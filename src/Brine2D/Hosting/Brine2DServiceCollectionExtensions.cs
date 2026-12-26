@@ -62,6 +62,16 @@ public static class Brine2DServiceCollectionExtensions
 
         services.TryAddSingleton<IMainThreadDispatcher, MainThreadDispatcher>();
 
+        services.TryAddSingleton(sp =>
+        {
+            var window = sp.GetService<WindowOptions>();
+            return new Viewport(
+                sp.GetService<LetterboxDesignResolution>(),
+                window?.Width ?? 0,
+                window?.Height ?? 0);
+        });
+        services.TryAddSingleton<IViewport>(sp => sp.GetRequiredService<Viewport>());
+
         // AssetCache is a singleton (owns the cache and native resources).
         // Each scene's DI scope gets an AssetLoader that tracks refs and
         // releases them automatically when the scope is disposed.
@@ -130,8 +140,9 @@ public static class Brine2DServiceCollectionExtensions
 
             var input = sp.GetRequiredService<IInputContext>();
             var eventBus = sp.GetService<IEventBus>();
+            var viewport = sp.GetService<IViewport>();
             var canvas = eventBus != null
-                ? new UICanvas(input, eventBus)
+                ? viewport != null ? new UICanvas(input, eventBus, viewport) : new UICanvas(input, eventBus)
                 : new UICanvas(input);
             canvas.ScreenSize = new Vector2(w, h);
             return canvas;
