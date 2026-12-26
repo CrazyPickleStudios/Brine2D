@@ -36,9 +36,20 @@ public class SpriteComponent : Component
     public Color Tint { get; set; } = Color.White;
 
     /// <summary>
-    /// Draw offset from transform position (in pixels).
+    /// Draw offset from transform position (in pixels). Owned by user code and never modified by
+    /// <see cref="Brine2D.Systems.Animation.AnimationSystem"/>; it is added to
+    /// <see cref="FrameOffset"/> at draw time.
     /// </summary>
     public Vector2 Offset { get; set; }
+
+    /// <summary>
+    /// Per-frame draw offset (in pixels) written each tick by
+    /// <see cref="Brine2D.Systems.Animation.AnimationSystem"/> from
+    /// <see cref="Brine2D.Animation.SpriteFrame.DrawOffset"/>, used to place trimmed frames.
+    /// Added to <see cref="Offset"/> at draw time. Zero when no animator is driving the sprite.
+    /// </summary>
+    [JsonIgnore]
+    public Vector2 FrameOffset { get; set; }
 
     /// <summary>
     /// Scale multiplier applied on top of the entity's TransformComponent scale.

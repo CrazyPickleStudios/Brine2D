@@ -48,9 +48,6 @@ public class FadeTransition : ISceneTransition
         }
 
         var fadeColor = new Color(_color.R, _color.G, _color.B, alpha);
-        var viewportWidth = renderer.Camera?.ViewportWidth ?? 1280;
-        var viewportHeight = renderer.Camera?.ViewportHeight ?? 720;
-
-        renderer.DrawRectangleFilled(0, 0, viewportWidth, viewportHeight, fadeColor);
+        renderer.DrawRectangleFilled(0, 0, renderer.Width, renderer.Height, fadeColor);
     }
 }

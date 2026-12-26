@@ -165,4 +165,99 @@ public class Box2DPhysicsSystemKinematicTests : PhysicsTestBase
         Assert.Equal(0f, body.LinearVelocity.X, 0.001f);
         Assert.Equal(0f, body.LinearVelocity.Y, 0.001f);
     }
+
+    [Fact]
+    public void KinematicBody_PositionJumpBeyondSpeedCap_ArrivesAtTarget()
+    {
+        var world = CreateTestWorld();
+        var system = new Box2DPhysicsSystem(PhysicsWorld);
+
+        var entity = world.CreateEntity()
+            .AddComponent<TransformComponent>(t => t.LocalPosition = new Vector2(0f, 0f))
+            .AddComponent<PhysicsBodyComponent>(c =>
+            {
+                c.Shape = new CircleShape(10f);
+                c.BodyType = PhysicsBodyType.Kinematic;
+            });
+        world.Flush();
+
+        system.FixedUpdate(world, FixedTime);
+
+        var transform = entity.GetComponent<TransformComponent>()!;
+        var body = entity.GetComponent<PhysicsBodyComponent>()!;
+        transform.LocalPosition = new Vector2(30_000f, 0f);
+
+        for (int i = 0; i < 10; i++)
+            system.FixedUpdate(world, FixedTime);
+
+        var bodyPosition = B2.BodyGetPosition(body.BodyId);
+        Assert.Equal(30_000f, bodyPosition.x, 0.5f);
+        Assert.Equal(0f, body.LinearVelocity.X, 0.001f);
+    }
+
+    [Fact]
+    public void KinematicBody_PositionJumpBeyondSpeedCap_DoesNotLeaveBodyBehindAfterContinuedMovement()
+    {
+        var world = CreateTestWorld();
+        var system = new Box2DPhysicsSystem(PhysicsWorld);
+
+        var entity = world.CreateEntity()
+            .AddComponent<TransformComponent>(t => t.LocalPosition = new Vector2(0f, 0f))
+            .AddComponent<PhysicsBodyComponent>(c =>
+            {
+                c.Shape = new CircleShape(10f);
+                c.BodyType = PhysicsBodyType.Kinematic;
+            });
+        world.Flush();
+
+        system.FixedUpdate(world, FixedTime);
+
+        var transform = entity.GetComponent<TransformComponent>()!;
+        var body = entity.GetComponent<PhysicsBodyComponent>()!;
+        transform.LocalPosition = new Vector2(30_000f, 0f);
+        system.FixedUpdate(world, FixedTime);
+
+        for (int i = 0; i < 5; i++)
+        {
+            transform.LocalPosition += new Vector2(5f, 0f);
+            system.FixedUpdate(world, FixedTime);
+        }
+
+        Assert.Equal(transform.Position.X, B2.BodyGetPosition(body.BodyId).x, 0.5f);
+    }
+
+    [Fact]
+    public void KinematicBody_PositionJumpUnderSpeedCap_StillDrivenByVelocity()
+    {
+        var world = CreateTestWorld();
+        var system = new Box2DPhysicsSystem(PhysicsWorld);
+
+        var entity = world.CreateEntity()
+            .AddComponent<TransformComponent>(t => t.LocalPosition = new Vector2(0f, 0f))
+            .AddComponent<PhysicsBodyComponent>(c =>
+            {
+                c.Shape = new CircleShape(10f);
+                c.BodyType = PhysicsBodyType.Kinematic;
+            });
+        world.Flush();
+
+        system.FixedUpdate(world, FixedTime);
+
+        var transform = entity.GetComponent<TransformComponent>()!;
+        var body = entity.GetComponent<PhysicsBodyComponent>()!;
+        transform.LocalPosition = new Vector2(100f, 0f);
+        system.FixedUpdate(world, FixedTime);
+
+        Assert.Equal(6_000f, body.LinearVelocity.X, 1f);
+    }
+
+    [Fact]
+    public void PhysicsWorld_MaxLinearSpeed_DefaultsToPositiveAndTracksSetter()
+    {
+        Assert.True(PhysicsWorld.MaxLinearSpeed > 0f);
+
+        PhysicsWorld.SetMaxLinearSpeed(1234f);
+
+        Assert.Equal(1234f, PhysicsWorld.MaxLinearSpeed);
+    }
 }

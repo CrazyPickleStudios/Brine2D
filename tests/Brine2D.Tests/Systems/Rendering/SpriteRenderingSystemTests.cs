@@ -461,6 +461,45 @@ public class SpriteRenderingSystemTests : TestBase
     }
 
     [Fact]
+    public void Render_OffsetAndFrameOffset_AreSummedIntoDrawPosition()
+    {
+        var world = CreateTestWorld();
+        var mockRenderer = Substitute.For<IRenderer>();
+        var mockTextureLoader = Substitute.For<ITextureLoader>();
+        var mockTexture = Substitute.For<ITexture>();
+        mockTexture.Width.Returns(32);
+        mockTexture.Height.Returns(32);
+        mockTexture.IsLoaded.Returns(true);
+        mockTexture.Bounds.Returns(new Rectangle(0, 0, 32, 32));
+        mockTexture.SortKey.Returns(1);
+        mockRenderer.GetBlendMode().Returns(BlendMode.Alpha);
+
+        world.CreateEntity()
+            .AddComponent<TransformComponent>(t => t.LocalPosition = new Vector2(100f, 50f))
+            .AddComponent<SpriteComponent>(s =>
+            {
+                s.Texture = mockTexture;
+                s.Offset = new Vector2(0f, 10f);
+                s.FrameOffset = new Vector2(4f, 8f);
+            });
+
+        world.Flush();
+
+        var system = new SpriteRenderingSystem(mockTextureLoader);
+        system.Render(world, mockRenderer, default);
+
+        mockRenderer.Received(1).DrawTexture(
+            mockTexture,
+            new Vector2(104f, 68f),
+            Arg.Any<Rectangle?>(),
+            Arg.Any<Vector2?>(),
+            Arg.Any<float>(),
+            Arg.Any<Vector2?>(),
+            Arg.Any<Color?>(),
+            Arg.Any<SpriteFlip>());
+    }
+
+    [Fact]
     public void Render_FlipX_PassesHorizontalFlagToBatcher()
     {
         var world = CreateTestWorld();

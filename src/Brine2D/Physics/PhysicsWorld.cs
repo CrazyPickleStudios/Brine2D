@@ -216,6 +216,7 @@ public sealed unsafe class PhysicsWorld : IDisposable
 
         var worldDef = B2.DefaultWorldDef();
         worldDef.gravity = new B2.Vec2 { x = gravity.X, y = gravity.Y };
+        MaxLinearSpeed = worldDef.maximumLinearSpeed;
 
         try
         {
@@ -258,6 +259,12 @@ public sealed unsafe class PhysicsWorld : IDisposable
     internal bool IsValid => !_disposed && B2.WorldIsValid(_worldId);
 
     public float PixelsPerMeter { get; }
+
+    /// <summary>
+    /// The maximum linear speed (pixels/s) Box2D clamps body velocity to. Defaults to the Box2D
+    /// world default; change it with <see cref="SetMaxLinearSpeed"/>.
+    /// </summary>
+    public float MaxLinearSpeed { get; private set; }
 
     /// <summary>
     /// Number of Box2D sub-steps per fixed-update tick. Higher values improve simulation
@@ -394,6 +401,7 @@ public sealed unsafe class PhysicsWorld : IDisposable
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(maxSpeed, 0f);
         AssertSimulationThread();
         B2.WorldSetMaximumLinearSpeed(_worldId, maxSpeed);
+        MaxLinearSpeed = maxSpeed;
     }
 
     internal void Step(float timeStep)

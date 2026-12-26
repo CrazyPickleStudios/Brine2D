@@ -10,7 +10,7 @@ internal static class GPUDriverExtensions
         return driver switch
         {
             GPUDriver.Vulkan => "vulkan",
-            GPUDriver.D3D12 => "d3d12",
+            GPUDriver.D3D12 => "direct3d12",
             GPUDriver.Metal => "metal",
             GPUDriver.Auto => null, // Let SDL3 choose
             _ => null

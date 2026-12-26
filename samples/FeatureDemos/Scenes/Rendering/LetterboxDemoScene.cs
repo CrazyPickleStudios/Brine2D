@@ -3,6 +3,7 @@ using Brine2D.Engine;
 using Brine2D.Input;
 using Brine2D.Performance;
 using Brine2D.Rendering;
+using Brine2D.Rendering.PostProcessing;
 using Microsoft.Extensions.Logging;
 
 namespace FeatureDemos.Scenes.Rendering;
@@ -26,13 +27,20 @@ public class LetterboxDemoScene : DemoSceneBase
 
     private float _time;
 
+    private readonly IViewport _viewport;
+    private readonly IPostProcessEffect? _grayscale;
+
     public LetterboxDemoScene(
         IInputContext input,
         ISceneManager sceneManager,
         IGameContext gameContext,
+        IViewport viewport,
+        IEnumerable<IPostProcessEffect> postProcessEffects,
         PerformanceOverlay? perfOverlay = null)
         : base(input, sceneManager, gameContext, perfOverlay)
     {
+        _viewport = viewport;
+        _grayscale = postProcessEffects.FirstOrDefault(e => e.Name == "Grayscale");
     }
 
     protected override Task OnLoadAsync(CancellationToken cancellationToken, IProgress<float>? progress = null)
@@ -51,7 +59,27 @@ public class LetterboxDemoScene : DemoSceneBase
     {
         if (CheckReturnToMenu()) return;
         _time += (float)gameTime.DeltaTime;
+
+        if (Input.IsKeyPressed(Key.M))
+            _viewport.ScaleMode = (ViewportScaleMode)(((int)_viewport.ScaleMode + 1) % 4);
+
+        if (Input.IsKeyPressed(Key.N))
+        {
+            _viewport.ScaleFilter = _viewport.ScaleFilter == ViewportScaleFilter.Linear
+                ? ViewportScaleFilter.Nearest
+                : ViewportScaleFilter.Linear;
+        }
+
+        if (Input.IsKeyPressed(Key.G) && _grayscale != null)
+            _grayscale.Enabled = !_grayscale.Enabled;
+
         HandlePerformanceHotkeys();
+    }
+
+    protected override void OnExit()
+    {
+        if (_grayscale != null)
+            _grayscale.Enabled = false;
     }
 
     protected override void OnRender(GameTime gameTime)
@@ -59,19 +87,54 @@ public class LetterboxDemoScene : DemoSceneBase
         DrawDesignResolutionBorder();
         DrawCorderMarkers();
         DrawBouncingBall();
+    }
+
+    protected override void OnRenderOverlay(GameTime gameTime)
+    {
+        Renderer.DrawText(
+            "Overlay phase: not grayscaled, but scaled with the game image (soft when the window is larger)",
+            20, DesignHeight - 58, new Color(255, 210, 90));
+    }
+
+    protected override void OnRenderUI(GameTime gameTime)
+    {
+        DrawMouseCrosshair();
         DrawHeader();
         RenderPerformanceOverlay();
     }
 
+    private void DrawMouseCrosshair()
+    {
+        if (!Input.IsMouseInViewport)
+            return;
+
+        var mouse = Input.MousePosition;
+        var color = new Color(255, 90, 90);
+
+        Renderer.DrawLine(mouse.X - 14, mouse.Y, mouse.X + 14, mouse.Y, color, 2f);
+        Renderer.DrawLine(mouse.X, mouse.Y - 14, mouse.X, mouse.Y + 14, color, 2f);
+        Renderer.DrawText($"design ({mouse.X:0}, {mouse.Y:0})", mouse.X + 18, mouse.Y + 8, color);
+    }
+
     private void DrawHeader()
     {
+        var window = Input.WindowMousePosition;
+        var mouse = Input.MousePosition;
+
         Renderer.DrawText("Letterbox / Fixed-Aspect-Ratio Demo", 20, 18, Color.White);
         Renderer.DrawText(
-            $"Design resolution: {DesignWidth}x{DesignHeight}  |  Resize the window to see bars appear",
+            $"Design resolution: {DesignWidth}x{DesignHeight}  |  Resize the window: this UI phase text stays sharp at any size",
             20, 44, new Color(160, 160, 180));
         Renderer.DrawText(
             "The white border below marks the edges of the design resolution — it should never be clipped or stretched.",
             20, 68, new Color(160, 160, 180));
+        Renderer.DrawText(
+            $"Mode: {_viewport.ScaleMode} (M)  |  Filter: {_viewport.ScaleFilter} (N)  |  " +
+            $"Scene grayscale: {(_grayscale?.Enabled == true ? "on" : "off")} (G, overlay stays in color)",
+            20, 92, new Color(160, 160, 180));
+        Renderer.DrawText(
+            $"Window mouse ({window.X:0}, {window.Y:0})  Design mouse ({mouse.X:0}, {mouse.Y:0})  In game area: {Input.IsMouseInViewport}",
+            20, 116, new Color(160, 160, 180));
     }
 
     private void DrawDesignResolutionBorder()

@@ -263,7 +263,7 @@ public sealed class BBCodeParser : IMarkupParser
     {
         public Color Color;
         public IFont? Font;
-        public float FontSize;
+        public float? FontSize;
         public TextStyle Style;
     }
 }

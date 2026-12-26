@@ -89,6 +89,7 @@ public class UICanvas : IInputLayer, IDisposable
     private IUIComponent? _focusedWidget;
     private IDisposable? _resizeSubscription;
     private readonly IEventBus? _eventBus;
+    private readonly IViewport? _viewport;
     private bool _autoResizeToWindow;
 
     // When the active dropdown lives inside a UIScrollView its expanded list is drawn
@@ -225,6 +226,17 @@ public class UICanvas : IInputLayer, IDisposable
     }
 
     /// <summary>
+    /// Creates a canvas that is aware of the fixed design resolution. When <paramref name="viewport"/>
+    /// reports <see cref="IViewport.IsFixedResolution"/>, <see cref="AutoResizeToWindow"/> keeps
+    /// <see cref="ScreenSize"/> at the design size instead of the window size.
+    /// </summary>
+    public UICanvas(IInputContext input, IEventBus eventBus, IViewport viewport)
+        : this(input, eventBus)
+    {
+        _viewport = viewport ?? throw new ArgumentNullException(nameof(viewport));
+    }
+
+    /// <summary>
     /// When <see langword="true"/>, subscribes to <see cref="WindowResizedEvent"/> on the
     /// <see cref="IEventBus"/> supplied via the <see cref="UICanvas(IInputContext, IEventBus)"/>
     /// constructor so <see cref="ScreenSize"/> tracks window resizes automatically. Defaults to
@@ -247,7 +259,9 @@ public class UICanvas : IInputLayer, IDisposable
             if (value)
             {
                 _resizeSubscription = _eventBus?.Subscribe<WindowResizedEvent>(e =>
-                    ScreenSize = new Vector2(e.Width, e.Height));
+                    ScreenSize = _viewport is { IsFixedResolution: true }
+                        ? _viewport.DesignSize
+                        : new Vector2(e.Width, e.Height));
             }
             else
             {

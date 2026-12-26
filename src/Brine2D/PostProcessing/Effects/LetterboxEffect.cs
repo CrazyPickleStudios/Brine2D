@@ -13,13 +13,16 @@ namespace Brine2D.Rendering.SDL.PostProcessing.Effects;
 /// Unlike other <see cref="ISDL3PostProcessEffect"/> implementations, this effect's
 /// "dimensions" (via <see cref="SetDimensions"/>) represent the live swapchain size,
 /// not its own render size — the design resolution is fixed at construction and never
-/// changes. This effect is intended to always run last in the pipeline.
+/// changes. The post-processing pipeline treats this effect as the presentation step rather than
+/// a scene effect: it is excluded from the effect chain and applied last, after overlay content
+/// (<c>OnRenderOverlay</c>) has been drawn onto the post-processed design-resolution image.
 /// </remarks>
 public sealed class LetterboxEffect : ISDL3PostProcessEffect
 {
     private readonly ILogger<LetterboxEffect>? _logger;
     private readonly int _designWidth;
     private readonly int _designHeight;
+    private readonly IViewport? _viewport;
     private int _swapchainWidth;
     private int _swapchainHeight;
 
@@ -32,7 +35,21 @@ public sealed class LetterboxEffect : ISDL3PostProcessEffect
     /// </summary>
     public Color BarColor { get; set; } = new(0, 0, 0, 255);
 
-    public LetterboxEffect(int designWidth, int designHeight, ILogger<LetterboxEffect>? logger = null)
+    /// <summary>
+    /// Scale mode used when no <see cref="IViewport"/> was supplied. Defaults to <see cref="ViewportScaleMode.Fit"/>.
+    /// </summary>
+    public ViewportScaleMode ScaleMode { get; set; } = ViewportScaleMode.Fit;
+
+    /// <summary>
+    /// Scale filter used when no <see cref="IViewport"/> was supplied. Defaults to <see cref="ViewportScaleFilter.Linear"/>.
+    /// </summary>
+    public ViewportScaleFilter ScaleFilter { get; set; } = ViewportScaleFilter.Linear;
+
+    public LetterboxEffect(
+        int designWidth,
+        int designHeight,
+        ILogger<LetterboxEffect>? logger = null,
+        IViewport? viewport = null)
     {
         if (designWidth <= 0)
             throw new ArgumentOutOfRangeException(nameof(designWidth), "Design width must be positive");
@@ -44,6 +61,7 @@ public sealed class LetterboxEffect : ISDL3PostProcessEffect
         _swapchainWidth = designWidth;
         _swapchainHeight = designHeight;
         _logger = logger;
+        _viewport = viewport;
     }
 
     /// <summary>
@@ -61,57 +79,55 @@ public sealed class LetterboxEffect : ISDL3PostProcessEffect
     /// </summary>
     public (int X, int Y, int Width, int Height) ComputeFitRect(int swapchainWidth, int swapchainHeight)
     {
-        if (swapchainWidth <= 0 || swapchainHeight <= 0)
-            return (0, 0, 0, 0);
+        var destination = ViewportLayout.Compute(
+            _designWidth, _designHeight, swapchainWidth, swapchainHeight, ViewportScaleMode.Fit).Destination;
 
-        double designAspect = (double)_designWidth / _designHeight;
-        double swapchainAspect = (double)swapchainWidth / swapchainHeight;
+        return ((int)destination.X, (int)destination.Y, (int)destination.Width, (int)destination.Height);
+    }
 
-        int fitWidth, fitHeight;
-        if (swapchainAspect > designAspect)
-        {
-            // Window is wider than the design aspect: fit to height, pillarbox left/right.
-            fitHeight = swapchainHeight;
-            fitWidth = (int)Math.Round(fitHeight * designAspect);
-        }
-        else
-        {
-            // Window is taller than (or equal to) the design aspect: fit to width, letterbox top/bottom.
-            fitWidth = swapchainWidth;
-            fitHeight = (int)Math.Round(fitWidth / designAspect);
-        }
-
-        fitWidth = Math.Clamp(fitWidth, 1, swapchainWidth);
-        fitHeight = Math.Clamp(fitHeight, 1, swapchainHeight);
-
-        int x = (swapchainWidth - fitWidth) / 2;
-        int y = (swapchainHeight - fitHeight) / 2;
-
-        return (x, y, fitWidth, fitHeight);
+    /// <summary>
+    /// Computes the full source/destination layout for the given swapchain dimensions using the
+    /// active scale mode.
+    /// </summary>
+    public ViewportLayout ComputeLayout(int swapchainWidth, int swapchainHeight)
+    {
+        return ViewportLayout.Compute(
+            _designWidth, _designHeight, swapchainWidth, swapchainHeight, _viewport?.ScaleMode ?? ScaleMode);
     }
 
     public void Apply(IRenderer renderer, nint sourceTexture, nint targetTexture, nint commandBuffer)
     {
-        var (x, y, width, height) = ComputeFitRect(_swapchainWidth, _swapchainHeight);
+        var layout = ComputeLayout(_swapchainWidth, _swapchainHeight);
+        var source = layout.Source;
+        var destination = layout.Destination;
+        var filter = (_viewport?.ScaleFilter ?? ScaleFilter) == ViewportScaleFilter.Nearest
+            ? SDL3.SDL.GPUFilter.Nearest
+            : SDL3.SDL.GPUFilter.Linear;
 
         _logger?.LogDebug(
             "LetterboxEffect: Fitting {DesignWidth}x{DesignHeight} into {SwapchainWidth}x{SwapchainHeight} -> rect ({X}, {Y}, {Width}, {Height})",
-            _designWidth, _designHeight, _swapchainWidth, _swapchainHeight, x, y, width, height);
+            _designWidth, _designHeight, _swapchainWidth, _swapchainHeight,
+            destination.X, destination.Y, destination.Width, destination.Height);
 
-        FullScreenQuad.Clear(commandBuffer, targetTexture, _swapchainWidth, _swapchainHeight, BarColor, _logger);
+        var coversOutput = destination.X <= 0 && destination.Y <= 0 &&
+                           destination.Width >= _swapchainWidth && destination.Height >= _swapchainHeight;
+
+        if (!coversOutput)
+            FullScreenQuad.Clear(commandBuffer, targetTexture, _swapchainWidth, _swapchainHeight, BarColor, _logger);
 
         FullScreenQuad.Blit(
             commandBuffer,
             sourceTexture,
             targetTexture,
-            sourceX: 0,
-            sourceY: 0,
-            sourceWidth: _designWidth,
-            sourceHeight: _designHeight,
-            destX: x,
-            destY: y,
-            destWidth: width,
-            destHeight: height,
-            logger: _logger);
+            sourceX: (int)source.X,
+            sourceY: (int)source.Y,
+            sourceWidth: (int)source.Width,
+            sourceHeight: (int)source.Height,
+            destX: (int)destination.X,
+            destY: (int)destination.Y,
+            destWidth: (int)destination.Width,
+            destHeight: (int)destination.Height,
+            logger: _logger,
+            filter: filter);
     }
 }

@@ -446,6 +446,16 @@ public sealed unsafe class Box2DPhysicsSystem : FixedUpdateSystemBase, IDisposab
                         if (_prevKinematicPositions.TryGetValue(collider.BodyId.index1, out var prevPos))
                         {
                             var velocity = (pos - prevPos) / dt;
+                            if (velocity.Length() > _physicsWorld.MaxLinearSpeed)
+                            {
+                                // Box2D would clamp this velocity and the body would stop far short of the
+                                // target, so treat the jump as a teleport instead.
+                                B2.BodySetTransform(collider.BodyId,
+                                    new B2.Vec2 { x = pos.X, y = pos.Y },
+                                    B2.BodyGetRotation(collider.BodyId));
+                                velocity = default;
+                            }
+
                             B2.BodySetLinearVelocity(collider.BodyId, new B2.Vec2 { x = velocity.X, y = velocity.Y });
                         }
                         else

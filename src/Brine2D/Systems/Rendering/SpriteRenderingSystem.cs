@@ -133,7 +133,7 @@ public class SpriteRenderingSystem : RenderSystemBase
                 var spriteScale = transform.Scale * sprite.Scale;
                 var halfW = textureWidth * MathF.Abs(spriteScale.X) / 2f;
                 var halfH = textureHeight * MathF.Abs(spriteScale.Y) / 2f;
-                var pos = transform.Position + sprite.Offset;
+                var pos = transform.Position + sprite.Offset + sprite.FrameOffset;
                 var spriteBounds = new Rectangle(pos.X - halfW, pos.Y - halfH, halfW * 2f, halfH * 2f);
                 if (!_camera.IsVisible(spriteBounds))
                 {
@@ -142,7 +142,7 @@ public class SpriteRenderingSystem : RenderSystemBase
                 }
             }
 
-            var position = transform.Position + sprite.Offset;
+            var position = transform.Position + sprite.Offset + sprite.FrameOffset;
             var finalScale = transform.Scale * sprite.Scale;
             var flipX = sprite.FlipX;
             var flipY = sprite.FlipY;
@@ -169,7 +169,7 @@ public class SpriteRenderingSystem : RenderSystemBase
 
                 _batcher.Draw(
                     texture: ghostTexture,
-                    position: transform.Position + ghost.DrawOffset,
+                    position: transform.Position + sprite.Offset + ghost.DrawOffset,
                     sourceRect: ghost.SourceRect,
                     scale: transform.Scale * sprite.Scale,
                     rotation: transform.Rotation,

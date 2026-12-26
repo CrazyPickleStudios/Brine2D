@@ -1,5 +1,7 @@
 using Brine2D.Core;
+using System.Globalization;
 using System.Numerics;
+using System.Text;
 using Brine2D.Input;
 using Brine2D.Rendering;
 using Brine2D.Rendering.Text;
@@ -36,7 +38,7 @@ public class UITextArea : IUIComponent, IAnchoredUIComponent
         set
         {
             _text = value ?? string.Empty;
-            _cursorPosition = Math.Clamp(_cursorPosition, 0, _text.Length);
+            _cursorPosition = TextElements.Snap(_text, _cursorPosition);
             ClearSelection();
         }
     }
@@ -47,12 +49,14 @@ public class UITextArea : IUIComponent, IAnchoredUIComponent
     public IFont? Font { get; set; }
 
     /// <summary>
-    /// Current cursor position (character index into <see cref="Text"/>, 0 = before first character).
+    /// Current cursor position (UTF-16 index into <see cref="Text"/>, 0 = before first character).
+    /// Values inside a surrogate pair or other multi-character sequence are moved back to the start
+    /// of that character.
     /// </summary>
     public int CursorPosition
     {
         get => _cursorPosition;
-        set => _cursorPosition = Math.Clamp(value, 0, _text.Length);
+        set => _cursorPosition = TextElements.Snap(_text, value);
     }
 
     /// <summary>
@@ -61,7 +65,8 @@ public class UITextArea : IUIComponent, IAnchoredUIComponent
     public string Placeholder { get; set; } = "Enter text...";
 
     /// <summary>
-    /// Maximum character length (0 = unlimited).
+    /// Maximum length in user-perceived characters (0 = unlimited). An emoji or a letter with
+    /// combining marks counts as one.
     /// </summary>
     public int MaxLength { get; set; } = 0;
 
@@ -97,6 +102,8 @@ public class UITextArea : IUIComponent, IAnchoredUIComponent
     /// <summary>
     /// Optional per-character filter. When set, only characters for which the delegate
     /// returns <c>true</c> are accepted — both from direct typing and from paste.
+    /// A user-perceived character made of several UTF-16 units (an emoji, or a letter with
+    /// combining marks) is accepted only when the delegate accepts every unit.
     /// Leave <c>null</c> to accept all characters.
     /// </summary>
     public Func<char, bool>? CharacterFilter { get; set; }
@@ -123,6 +130,7 @@ public class UITextArea : IUIComponent, IAnchoredUIComponent
     public event Action? OnFocusLost;
 
     private string _text = string.Empty;
+    private IInputContext? _input;
     private int _cursorPosition;
     private float _cursorBlinkTime;
     private bool _cursorVisible = true;
@@ -233,6 +241,10 @@ public class UITextArea : IUIComponent, IAnchoredUIComponent
             }
 
             int charIndex = 0;
+            var composition = IsFocused ? _input?.ImeComposition ?? string.Empty : string.Empty;
+            int compositionCaret = Math.Clamp(_input?.ImeCompositionCursor ?? 0, 0, composition.Length);
+            var (compositionLine, compositionColumn) = composition.Length > 0 ? GetLineAndColumn(_cursorPosition) : (-1, 0);
+
             for (int lineIndex = 0; lineIndex < lines.Length; lineIndex++)
             {
                 float lineY = Position.Y + TextPadding + lineIndex * LineHeight - _verticalScrollOffset;
@@ -240,9 +252,11 @@ public class UITextArea : IUIComponent, IAnchoredUIComponent
                 string line = lines[lineIndex];
                 int lineStart = charIndex;
                 int lineEnd = charIndex + line.Length;
+                bool hasComposition = lineIndex == compositionLine;
+                string drawn = hasComposition ? line.Insert(Math.Min(compositionColumn, line.Length), composition) : line;
 
                 // Draw selection highlight for this line
-                if (selStart >= 0 && selEnd > selStart)
+                if (selStart >= 0 && selEnd > selStart && composition.Length == 0)
                 {
                     int overlapStart = Math.Max(selStart, lineStart);
                     int overlapEnd = Math.Min(selEnd, lineEnd);
@@ -264,10 +278,18 @@ public class UITextArea : IUIComponent, IAnchoredUIComponent
                     }
                 }
 
-                if (!string.IsNullOrEmpty(line))
+                if (!string.IsNullOrEmpty(drawn))
                 {
                     var activeColor = Enabled ? TextColor : new Color(100, 100, 100);
-                    renderer.DrawText(line, textX, lineY, new TextRenderOptions { Color = activeColor, Font = Font });
+                    renderer.DrawText(drawn, textX, lineY, new TextRenderOptions { Color = activeColor, Font = Font });
+
+                    if (hasComposition)
+                    {
+                        int column = Math.Min(compositionColumn, line.Length);
+                        float startPx = MeasureLinePrefix(renderer, drawn, column);
+                        float endPx = MeasureLinePrefix(renderer, drawn, column + composition.Length);
+                        renderer.DrawRectangleFilled(textX + startPx, lineY + LineHeight - 2f, Math.Max(0f, endPx - startPx), 1f, activeColor);
+                    }
                 }
 
                 // Advance charIndex past the line text and its newline (except last line)
@@ -275,13 +297,21 @@ public class UITextArea : IUIComponent, IAnchoredUIComponent
             }
 
             // Draw cursor
-            if (IsFocused && _cursorVisible)
+            if (IsFocused)
             {
                 var (cursorLine, cursorCol) = GetLineAndColumn(_cursorPosition);
                 float cursorLineY = Position.Y + TextPadding + cursorLine * LineHeight - _verticalScrollOffset;
                 string cursorLineText = lines[cursorLine];
-                float cursorX = Position.X + TextPadding + MeasureLinePrefix(renderer, cursorLineText, cursorCol);
-                renderer.DrawRectangleFilled(cursorX, cursorLineY, 2f, LineHeight, TextColor);
+                float cursorX = composition.Length > 0
+                    ? Position.X + TextPadding + MeasureLinePrefix(
+                        renderer,
+                        cursorLineText.Insert(Math.Min(cursorCol, cursorLineText.Length), composition),
+                        Math.Min(cursorCol, cursorLineText.Length) + compositionCaret)
+                    : Position.X + TextPadding + MeasureLinePrefix(renderer, cursorLineText, cursorCol);
+                if (_cursorVisible)
+                    renderer.DrawRectangleFilled(cursorX, cursorLineY, 2f, LineHeight, TextColor);
+
+                _input?.SetTextInputArea(new Rectangle(Position.X, cursorLineY, Size.X, LineHeight), cursorX - Position.X);
             }
         }
 
@@ -306,6 +336,7 @@ public class UITextArea : IUIComponent, IAnchoredUIComponent
         if (IsFocused == focused) return;
 
         IsFocused = focused;
+        _input = focused ? input : null;
         _cursorBlinkTime = 0;
         _cursorVisible = true;
 
@@ -368,7 +399,7 @@ public class UITextArea : IUIComponent, IAnchoredUIComponent
     internal void InsertTab()
     {
         if (ReadOnly || !Enabled) return;
-        if (MaxLength > 0 && _text.Length >= MaxLength) return;
+        if (MaxLength > 0 && TextElements.Count(_text) >= MaxLength) return;
         PushUndoState();
         if (HasSelection())
         {
@@ -443,14 +474,7 @@ public class UITextArea : IUIComponent, IAnchoredUIComponent
                     _cursorPosition = s;
                     ClearSelection();
                 }
-                foreach (char c in paste)
-                {
-                    if ((MaxLength == 0 || _text.Length < MaxLength) && (CharacterFilter == null || CharacterFilter(c)))
-                    {
-                        _text = _text.Insert(_cursorPosition, c.ToString());
-                        _cursorPosition++;
-                    }
-                }
+                InsertFiltered(paste);
                 OnTextChanged?.Invoke(_text);
             }
             return;
@@ -469,8 +493,8 @@ public class UITextArea : IUIComponent, IAnchoredUIComponent
             }
             else if (_cursorPosition > 0)
             {
-                if (shift) { if (!HasSelection()) StartSelectionAt(_cursorPosition); _cursorPosition--; _selectionActive = _cursorPosition; }
-                else { _cursorPosition--; ClearSelection(); }
+                if (shift) { if (!HasSelection()) StartSelectionAt(_cursorPosition); _cursorPosition = TextElements.Previous(_text, _cursorPosition); _selectionActive = _cursorPosition; }
+                else { _cursorPosition = TextElements.Previous(_text, _cursorPosition); ClearSelection(); }
             }
             return;
         }
@@ -485,8 +509,8 @@ public class UITextArea : IUIComponent, IAnchoredUIComponent
             }
             else if (_cursorPosition < _text.Length)
             {
-                if (shift) { if (!HasSelection()) StartSelectionAt(_cursorPosition); _cursorPosition++; _selectionActive = _cursorPosition; }
-                else { _cursorPosition++; ClearSelection(); }
+                if (shift) { if (!HasSelection()) StartSelectionAt(_cursorPosition); _cursorPosition = TextElements.Next(_text, _cursorPosition); _selectionActive = _cursorPosition; }
+                else { _cursorPosition = TextElements.Next(_text, _cursorPosition); ClearSelection(); }
             }
             return;
         }
@@ -537,8 +561,9 @@ public class UITextArea : IUIComponent, IAnchoredUIComponent
             else if (_cursorPosition > 0)
             {
                 PushUndoState();
-                _text = _text.Remove(_cursorPosition - 1, 1);
-                _cursorPosition--;
+                int previous = TextElements.Previous(_text, _cursorPosition);
+                _text = _text.Remove(previous, _cursorPosition - previous);
+                _cursorPosition = previous;
                 OnTextChanged?.Invoke(_text);
             }
             return;
@@ -558,7 +583,7 @@ public class UITextArea : IUIComponent, IAnchoredUIComponent
             else if (_cursorPosition < _text.Length)
             {
                 PushUndoState();
-                _text = _text.Remove(_cursorPosition, 1);
+                _text = _text.Remove(_cursorPosition, TextElements.Next(_text, _cursorPosition) - _cursorPosition);
                 OnTextChanged?.Invoke(_text);
             }
             return;
@@ -566,7 +591,7 @@ public class UITextArea : IUIComponent, IAnchoredUIComponent
 
         if (input.IsReturnPressed())
         {
-            if (MaxLength == 0 || _text.Length < MaxLength)
+            if (MaxLength == 0 || TextElements.Count(_text) < MaxLength)
             {
                 PushUndoState();
                 if (HasSelection())
@@ -594,16 +619,43 @@ public class UITextArea : IUIComponent, IAnchoredUIComponent
                 _cursorPosition = s;
                 ClearSelection();
             }
-            foreach (char c in textInput)
-            {
-                if ((MaxLength == 0 || _text.Length < MaxLength) && (CharacterFilter == null || CharacterFilter(c)))
-                {
-                    _text = _text.Insert(_cursorPosition, c.ToString());
-                    _cursorPosition++;
-                }
-            }
+            InsertFiltered(textInput);
             OnTextChanged?.Invoke(_text);
         }
+    }
+
+    private void InsertFiltered(string input)
+    {
+        var accepted = new StringBuilder();
+        int count = MaxLength == 0 ? 0 : TextElements.Count(_text);
+        int position = 0;
+
+        while (position < input.Length)
+        {
+            var element = input.AsSpan(position, StringInfo.GetNextTextElementLength(input.AsSpan(position)));
+            position += element.Length;
+
+            if (MaxLength != 0 && count >= MaxLength) break;
+            if (CharacterFilter != null && !PassesFilter(element)) continue;
+
+            accepted.Append(element);
+            count++;
+        }
+
+        if (accepted.Length == 0) return;
+
+        _text = _text.Insert(_cursorPosition, accepted.ToString());
+        _cursorPosition += accepted.Length;
+    }
+
+    private bool PassesFilter(ReadOnlySpan<char> element)
+    {
+        foreach (char c in element)
+        {
+            if (!CharacterFilter!(c)) return false;
+        }
+
+        return true;
     }
 
     private int HitTestCharacterIndex(IRenderer renderer, float screenX, float screenY)
@@ -624,12 +676,13 @@ public class UITextArea : IUIComponent, IAnchoredUIComponent
 
         if (relativeX <= 0) return lineStart;
 
-        for (int i = 1; i <= line.Length; i++)
+        var bounds = TextElements.GetBoundaries(line);
+        for (int i = 1; i < bounds.Length; i++)
         {
-            float w = MeasureLinePrefix(renderer, line, i);
-            float prev = MeasureLinePrefix(renderer, line, i - 1);
+            float w = MeasureLinePrefix(renderer, line, bounds[i]);
+            float prev = MeasureLinePrefix(renderer, line, bounds[i - 1]);
             if (relativeX < prev + (w - prev) / 2f)
-                return lineStart + i - 1;
+                return lineStart + bounds[i - 1];
         }
 
         return lineStart + line.Length;
@@ -684,7 +737,7 @@ public class UITextArea : IUIComponent, IAnchoredUIComponent
         for (int i = 0; i < targetLine; i++)
             targetLineStart += lines[i].Length + 1;
 
-        int targetCol = Math.Min(currentCol, lines[targetLine].Length);
+        int targetCol = TextElements.Snap(lines[targetLine], currentCol);
         return targetLineStart + targetCol;
     }
 
@@ -746,7 +799,7 @@ public class UITextArea : IUIComponent, IAnchoredUIComponent
         _redoStack.Push((_text, _cursorPosition));
         var (text, cursor) = _undoStack.Pop();
         _text = text;
-        _cursorPosition = cursor;
+        _cursorPosition = TextElements.Snap(_text, cursor);
         ClearSelection();
         OnTextChanged?.Invoke(_text);
     }
@@ -757,7 +810,7 @@ public class UITextArea : IUIComponent, IAnchoredUIComponent
         _undoStack.Push((_text, _cursorPosition));
         var (text, cursor) = _redoStack.Pop();
         _text = text;
-        _cursorPosition = cursor;
+        _cursorPosition = TextElements.Snap(_text, cursor);
         ClearSelection();
         OnTextChanged?.Invoke(_text);
     }

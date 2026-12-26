@@ -1,6 +1,7 @@
 ﻿using Brine2D.Common;
 using Brine2D.Events;
 using Brine2D.Input;
+using Brine2D.Rendering;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
@@ -23,7 +24,8 @@ public static class SDL3InputServiceCollectionExtensions
             sp.GetRequiredService<ILogger<InputContext>>(),
             sp.GetRequiredService<IEventBus>(),                        // Public event bus
             sp.GetRequiredKeyedService<IEventBus>("SDL_Internal"),     // Internal SDL event bus
-            sp.GetService<ISDL3WindowProvider>()                       // Window provider from renderer
+            sp.GetService<ISDL3WindowProvider>(),                      // Window provider from renderer
+            sp.GetService<IViewport>()                                 // Window-to-design mapping
         ));
 
         services.TryAddSingleton<InputLayerManager>();

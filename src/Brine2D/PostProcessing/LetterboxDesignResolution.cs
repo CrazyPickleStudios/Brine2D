@@ -7,4 +7,15 @@ namespace Brine2D.Rendering.SDL.PostProcessing;
 /// </summary>
 /// <param name="Width">The fixed design width, in pixels.</param>
 /// <param name="Height">The fixed design height, in pixels.</param>
-public sealed record LetterboxDesignResolution(int Width, int Height);
+public sealed record LetterboxDesignResolution(int Width, int Height)
+{
+    /// <summary>
+    /// Gets the initial scale mode. It can be changed at runtime through <see cref="IViewport.ScaleMode"/>.
+    /// </summary>
+    public ViewportScaleMode ScaleMode { get; init; } = ViewportScaleMode.Fit;
+
+    /// <summary>
+    /// Gets the initial scale filter. It can be changed at runtime through <see cref="IViewport.ScaleFilter"/>.
+    /// </summary>
+    public ViewportScaleFilter ScaleFilter { get; init; } = ViewportScaleFilter.Linear;
+}

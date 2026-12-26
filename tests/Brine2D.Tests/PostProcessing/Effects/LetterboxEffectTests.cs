@@ -1,5 +1,7 @@
 using Brine2D.Core;
+using Brine2D.Rendering;
 using Brine2D.Rendering.SDL.PostProcessing.Effects;
+using NSubstitute;
 
 namespace Brine2D.Tests.PostProcessing.Effects;
 
@@ -118,5 +120,49 @@ public class LetterboxEffectTests
         };
 
         Assert.Equal(new Color(255, 0, 0, 255), effect.BarColor);
+    }
+
+    [Fact]
+    public void Constructor_DefaultsToFitAndLinear()
+    {
+        var effect = new LetterboxEffect(1280, 720);
+
+        Assert.Equal(ViewportScaleMode.Fit, effect.ScaleMode);
+        Assert.Equal(ViewportScaleFilter.Linear, effect.ScaleFilter);
+    }
+
+    [Fact]
+    public void ComputeLayout_WithoutViewport_UsesEffectScaleMode()
+    {
+        var effect = new LetterboxEffect(1280, 720) { ScaleMode = ViewportScaleMode.Stretch };
+
+        var layout = effect.ComputeLayout(1000, 1000);
+
+        Assert.Equal(1000f, layout.Destination.Width);
+        Assert.Equal(1000f, layout.Destination.Height);
+    }
+
+    [Fact]
+    public void ComputeLayout_WithViewport_PrefersViewportScaleMode()
+    {
+        var viewport = Substitute.For<IViewport>();
+        viewport.ScaleMode.Returns(ViewportScaleMode.Fill);
+        var effect = new LetterboxEffect(1280, 720, null, viewport) { ScaleMode = ViewportScaleMode.Stretch };
+
+        var layout = effect.ComputeLayout(1000, 1000);
+
+        Assert.Equal(ViewportScaleMode.Fill, layout.ScaleMode);
+        Assert.Equal(720f, layout.Source.Width);
+    }
+
+    [Fact]
+    public void ComputeFitRect_IgnoresScaleMode()
+    {
+        var effect = new LetterboxEffect(1280, 720) { ScaleMode = ViewportScaleMode.Stretch };
+
+        var (_, _, width, height) = effect.ComputeFitRect(1000, 1000);
+
+        Assert.Equal(1000, width);
+        Assert.Equal(562, height); // round(562.5) uses banker's rounding, matching the legacy math
     }
 }

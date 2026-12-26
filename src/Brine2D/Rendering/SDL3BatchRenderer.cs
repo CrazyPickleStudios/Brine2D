@@ -33,6 +33,10 @@ internal sealed class SDL3BatchRenderer : IDisposable
     private TextureScaleMode _currentTextureScaleMode = TextureScaleMode.Linear;
     private ITexture? _currentBoundTextureRef;
 
+    private Vector2 _snapScale = Vector2.One;
+    private Vector2 _snapOffset;
+    private bool _snapGridIsIdentity = true;
+
     public readonly int MaxVertices;
     public bool PixelSnapping { get; set; } = true;
     private const TextureScaleMode WhiteTextureScaleMode = TextureScaleMode.Nearest;
@@ -503,9 +507,33 @@ internal sealed class SDL3BatchRenderer : IDisposable
         Debug.Assert(_vertexCount < MaxVertices, "Vertex buffer overflow: EnsureVertexCapacity was bypassed");
 
         bool snap = pixelSnap && PixelSnapping;
-        var position = snap ? new Vector2(MathF.Round(x), MathF.Round(y)) : new Vector2(x, y);
+        var position = snap ? new Vector2(SnapX(x), SnapY(y)) : new Vector2(x, y);
         _vertexBatch[_vertexCount++] = new Vertex(position, color, new Vector2(u, v));
     }
+
+    /// <summary>
+    /// Makes pixel snapping round to whole output pixels instead of whole design units. Used while
+    /// drawing at native resolution, where one design unit covers more or fewer than one pixel.
+    /// Already batched vertices are unaffected, so flush before changing it.
+    /// </summary>
+    /// <param name="scale">Output pixels per design unit on each axis. Must be positive.</param>
+    /// <param name="offset">Output pixel position of the design origin.</param>
+    public void SetSnapGrid(Vector2 scale, Vector2 offset)
+    {
+        _snapScale = scale;
+        _snapOffset = offset;
+        _snapGridIsIdentity = scale == Vector2.One && offset == Vector2.Zero;
+    }
+
+    public void ResetSnapGrid() => SetSnapGrid(Vector2.One, Vector2.Zero);
+
+    public float SnapX(float x) => _snapGridIsIdentity
+        ? MathF.Round(x)
+        : (MathF.Round(x * _snapScale.X + _snapOffset.X) - _snapOffset.X) / _snapScale.X;
+
+    public float SnapY(float y) => _snapGridIsIdentity
+        ? MathF.Round(y)
+        : (MathF.Round(y * _snapScale.Y + _snapOffset.Y) - _snapOffset.Y) / _snapScale.Y;
 
     private void EnsureTextureBound(nint textureHandle, TextureScaleMode scaleMode, Action? onFlushNeeded, ITexture? textureRef = null)
     {

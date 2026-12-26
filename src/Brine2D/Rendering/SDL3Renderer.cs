@@ -65,16 +65,21 @@ internal sealed partial class SDL3Renderer : IRenderer, ISDL3WindowProvider, ITe
     private int _disposed;
     private bool _isRenderSuspended;
     private bool _postProcessingAppliedThisFrame;
+    private RenderTarget? _overlayTarget;
+    private bool _nativeUIActive;
+    private Matrix4x4 _uiMatrix = Matrix4x4.Identity;
+    private UITransform _uiTransform = UITransform.Identity;
+    private float _textRasterScale = 1f;
+    private readonly RasterScaleSettler _rasterScaleSettler = new();
     private bool _postProcessingFallbackWarningLogged;
     private bool _postProcessingResizePending;
     private bool _viewportResizePending;
     private bool _windowClaimed;
     private bool _zeroHandleWarningLoggedThisFrame;
-    private bool _customFontWarningLogged;
-    private bool _boldItalicWarningLogged;
 
     private int _viewportWidth;
     private int _viewportHeight;
+    private readonly Viewport? _viewport;
     private int _pendingViewportWidth;
     private int _pendingViewportHeight;
 
@@ -157,8 +162,29 @@ internal sealed partial class SDL3Renderer : IRenderer, ISDL3WindowProvider, ITe
         }
     }
 
-    public int Width => _viewportWidth;
-    public int Height => _viewportHeight;
+    public int Width => UsesDesignResolution ? _viewport!.DesignWidth : _viewportWidth;
+    public int Height => UsesDesignResolution ? _viewport!.DesignHeight : _viewportHeight;
+
+    private bool UsesDesignResolution =>
+        _viewport is { IsFixedResolution: true } &&
+        _renderTargetManager.UsePostProcessing &&
+        (!_postProcessingAppliedThisFrame || _overlayTarget != null || _nativeUIActive);
+
+    /// <summary>
+    /// The post-processing target that draws currently land in, or <see langword="null"/> when they
+    /// go to the swapchain: the main target before <see cref="ApplyPostProcessing"/>, and the
+    /// intermediate overlay target after it when a presenter will scale the frame to the window.
+    /// </summary>
+    private RenderTarget? ActivePostProcessTarget
+    {
+        get
+        {
+            if (!_renderTargetManager.UsePostProcessing || _renderTargetManager.MainRenderTarget == null)
+                return null;
+
+            return _postProcessingAppliedThisFrame ? _overlayTarget : _renderTargetManager.MainRenderTarget;
+        }
+    }
 
     public SDL3Renderer(
         ILogger<SDL3Renderer> logger,
@@ -169,8 +195,10 @@ internal sealed partial class SDL3Renderer : IRenderer, ISDL3WindowProvider, ITe
         SDL3PostProcessPipeline? postProcessPipeline = null,
         IFontLoader? fontLoader = null,
         IEventBus? eventBus = null,
-        Brine2D.Rendering.SDL.PostProcessing.LetterboxDesignResolution? letterboxDesignResolution = null)
+        Brine2D.Rendering.SDL.PostProcessing.LetterboxDesignResolution? letterboxDesignResolution = null,
+        Viewport? viewport = null)
     {
+        _viewport = viewport;
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _loggerFactory = loggerFactory ?? throw new ArgumentNullException(nameof(loggerFactory));
         _renderingOptions = renderingOptions ?? throw new ArgumentNullException(nameof(renderingOptions));
@@ -188,7 +216,8 @@ internal sealed partial class SDL3Renderer : IRenderer, ISDL3WindowProvider, ITe
         _textRenderer = new SDL3TextRenderer(
             _loggerFactory.CreateLogger<SDL3TextRenderer>(),
             _loggerFactory,
-            fontLoader);
+            fontLoader,
+            renderingOptions);
 
         _batchRenderer = new SDL3BatchRenderer(
             _loggerFactory.CreateLogger<SDL3BatchRenderer>(),
@@ -309,6 +338,7 @@ internal sealed partial class SDL3Renderer : IRenderer, ISDL3WindowProvider, ITe
             _particleRenderer.Initialize(_device);
             _logger.LogDebug("Particle renderer initialized");
 
+            _textRenderer.AttachDevice(_device);
             await _textRenderer.LoadDefaultFontAsync(cancellationToken);
 
             if (_renderTargetManager.UsePostProcessing)
@@ -322,6 +352,13 @@ internal sealed partial class SDL3Renderer : IRenderer, ISDL3WindowProvider, ITe
             _eventBus?.Subscribe<WindowHiddenEvent>(OnWindowHidden);
             _eventBus?.Subscribe<WindowShownEvent>(OnWindowShown);
 
+            _viewport?.Update(_viewportWidth, _viewportHeight, _viewportWidth, _viewportHeight);
+            if (_viewport is { IsFixedResolution: true } && !_renderTargetManager.UsePostProcessing)
+            {
+                _logger.LogWarning(
+                    "A fixed design resolution is configured but post-processing is disabled; " +
+                    "letterboxing and design-space input mapping will not be applied");
+            }
             IsInitialized = true;
             _logger.LogInformation("SDL3 GPU renderer fully initialized");
         }
@@ -344,6 +381,7 @@ internal sealed partial class SDL3Renderer : IRenderer, ISDL3WindowProvider, ITe
             return;
 
         PollPendingUploads();
+        _textRenderer.BeginFrame();
 
         if (_isRenderSuspended)
             return;
@@ -367,8 +405,9 @@ internal sealed partial class SDL3Renderer : IRenderer, ISDL3WindowProvider, ITe
         _clearedSystemTargetsThisFrame.Clear();
         _clearedUserTargetsThisFrame.Clear();
         _postProcessingAppliedThisFrame = false;
+        _overlayTarget = null;
+        LeaveUIPhase();
         _zeroHandleWarningLoggedThisFrame = false;
-        _customFontWarningLogged = false;
 
         _stateManager.ResetFrameState();
         _renderTargetManager.ResetFrameState();
@@ -376,24 +415,28 @@ internal sealed partial class SDL3Renderer : IRenderer, ISDL3WindowProvider, ITe
         if (!_frameManager.BeginFrame())
             return;
 
+        SyncViewport();
+
         _batchRenderer.NewFrame(_frameManager.CurrentFrameSlot);
         _particleRenderer.NewFrame(_frameManager.CurrentFrameSlot);
     }
 
     /// <summary>
-    /// Applies post-processing effects to the current frame.
+    /// Applies scene post-processing effects to everything drawn so far this frame, ending the
+    /// scene phase and starting the overlay phase.
     /// Only works if post-processing is enabled via options.
     /// </summary>
     /// <remarks>
     /// <para>
-    /// This is called automatically by the framework unless
-    /// <see cref="ISceneLifecycleControl.EnableAutomaticFrameManagement"/> is false.
+    /// <see cref="SceneManager"/> calls this automatically between <c>OnRender</c> and
+    /// <c>OnRenderOverlay</c>. Call it yourself only when driving the frame manually.
     /// </para>
     /// <para>
-    /// Use this for advanced scenarios where you want to render UI or other
-    /// elements after post-processing effects are applied to the game world.
-    /// After this call, subsequent draw calls render directly to the swapchain
-    /// (bypassing the post-processing render target).
+    /// Draws issued after this call are not post-processed. With a fixed design resolution
+    /// (<c>AddLetterbox</c>) they are drawn onto the post-processed design-resolution image, in
+    /// design coordinates, and the finished frame is scaled to the window in <see cref="EndFrame"/>.
+    /// Without a fixed design resolution they go straight to the swapchain, where window pixels
+    /// and design coordinates are the same thing.
     /// </para>
     /// </remarks>
     public void ApplyPostProcessing()
@@ -408,23 +451,40 @@ internal sealed partial class SDL3Renderer : IRenderer, ISDL3WindowProvider, ITe
         FlushBatch();
         ExecuteDrawCalls();
 
-        bool effectsApplied = _renderTargetManager.ApplyPostProcessing(
+        var mainRT = _renderTargetManager.MainRenderTarget;
+        if (mainRT != null &&
+            _renderTargetManager.UsePostProcessing &&
+            !_clearedSystemTargetsThisFrame.Contains(mainRT.TextureHandle))
+        {
+            FullScreenQuad.Clear(_frameManager.CommandBuffer, mainRT.TextureHandle, mainRT.Width, mainRT.Height, _clearColor);
+            _clearedSystemTargetsThisFrame.Add(mainRT.TextureHandle);
+        }
+
+        var result = _renderTargetManager.ApplyPostProcessing(
             this,
             _frameManager.SwapchainTexture,
             _frameManager.CommandBuffer,
             (int)_frameManager.SwapchainWidth,
             (int)_frameManager.SwapchainHeight);
 
-        if (!effectsApplied && _renderTargetManager.MainRenderTarget != null)
+        if (result.IntermediateOutput != null)
         {
-            var mainRT = _renderTargetManager.MainRenderTarget;
-            _frameManager.BlitToSwapchain(
-                mainRT.TextureHandle,
-                mainRT.Width,
-                mainRT.Height);
+            _overlayTarget = result.IntermediateOutput;
+            _clearedSystemTargetsThisFrame.Add(_overlayTarget.TextureHandle);
+        }
+        else
+        {
+            if (!result.EffectsApplied && mainRT != null)
+            {
+                _frameManager.BlitToSwapchain(
+                    mainRT.TextureHandle,
+                    mainRT.Width,
+                    mainRT.Height);
+            }
+
+            _clearedSystemTargetsThisFrame.Add(_frameManager.SwapchainTexture);
         }
 
-        _clearedSystemTargetsThisFrame.Add(_frameManager.SwapchainTexture);
         _postProcessingAppliedThisFrame = true;
         _postProcessingFallbackWarningLogged = false;
     }
@@ -455,20 +515,15 @@ internal sealed partial class SDL3Renderer : IRenderer, ISDL3WindowProvider, ITe
             {
                 if (!_postProcessingFallbackWarningLogged)
                 {
-                    _logger.LogWarning("Post-processing is enabled but ApplyPostProcessing() was not called this frame; blitting main RT to swapchain as fallback");
+                    _logger.LogWarning("Post-processing is enabled but ApplyPostProcessing() was not called this frame; applying it now");
                     _postProcessingFallbackWarningLogged = true;
                 }
 
-                var mainRT = _renderTargetManager.MainRenderTarget;
-                if (_clearedSystemTargetsThisFrame.Contains(mainRT.TextureHandle))
-                {
-                    _frameManager.BlitToSwapchain(
-                        mainRT.TextureHandle,
-                        mainRT.Width,
-                        mainRT.Height);
-                    _clearedSystemTargetsThisFrame.Add(_frameManager.SwapchainTexture);
-                }
+                if (_clearedSystemTargetsThisFrame.Contains(_renderTargetManager.MainRenderTarget.TextureHandle))
+                    ApplyPostProcessing();
             }
+
+            PresentOverlayTarget();
 
             if (_frameManager.HasActiveFrame &&
                 !_clearedSystemTargetsThisFrame.Contains(_frameManager.SwapchainTexture))
@@ -483,9 +538,68 @@ internal sealed partial class SDL3Renderer : IRenderer, ISDL3WindowProvider, ITe
 
             _renderTargetManager.ResetFrameState();
             _stateManager.ResetFrameState();
+            LeaveUIPhase();
         }
 
         _frameManager.EndFrame();
+    }
+
+    /// <summary>
+    /// Starts the UI phase: finishes the scaled frame onto the window, then draws at native window
+    /// resolution with coordinates still in design units. Does nothing without a fixed design resolution.
+    /// </summary>
+    public void BeginUIPhase()
+    {
+        ThrowIfNotInitialized();
+
+        if (!_frameManager.HasActiveFrame || _nativeUIActive || _viewport is not { IsFixedResolution: true })
+            return;
+
+        if (_renderTargetManager.UsePostProcessing && !_postProcessingAppliedThisFrame)
+            ApplyPostProcessing();
+
+        if (_overlayTarget == null)
+            return;
+
+        FlushBatch();
+        ExecuteDrawCalls();
+        PresentOverlayTarget();
+
+        var transform = UITransform.From(_viewport.Layout);
+
+        _uiTransform = transform;
+        _uiMatrix = transform.Matrix;
+        _textRasterScale = _rasterScaleSettler.Update(transform.Scale);
+        _nativeUIActive = true;
+        _batchRenderer.SetSnapGrid(transform.Scale, transform.Offset);
+    }
+
+    private void LeaveUIPhase()
+    {
+        if (!_nativeUIActive && _textRasterScale == 1f)
+            return;
+
+        _nativeUIActive = false;
+        _uiMatrix = Matrix4x4.Identity;
+        _uiTransform = UITransform.Identity;
+        _textRasterScale = 1f;
+        _batchRenderer.ResetSnapGrid();
+    }
+
+    private void PresentOverlayTarget()
+    {
+        if (_overlayTarget == null || !_frameManager.HasActiveFrame)
+            return;
+
+        _renderTargetManager.Present(
+            this,
+            _overlayTarget,
+            _frameManager.SwapchainTexture,
+            _frameManager.CommandBuffer,
+            (int)_frameManager.SwapchainWidth,
+            (int)_frameManager.SwapchainHeight);
+        _clearedSystemTargetsThisFrame.Add(_frameManager.SwapchainTexture);
+        _overlayTarget = null;
     }
 
     private unsafe void EnsureSwapchainCleared()
@@ -625,32 +739,11 @@ internal sealed partial class SDL3Renderer : IRenderer, ISDL3WindowProvider, ITe
             return;
         }
 
-        SDL3.SDL.Rect scissor;
-        if (_stateManager.CurrentScissorRect.HasValue)
-        {
-            var rect = _stateManager.CurrentScissorRect.Value;
-            int x = (int)MathF.Round(rect.X);
-            int y = (int)MathF.Round(rect.Y);
-            int right = (int)MathF.Round(rect.X + rect.Width);
-            int bottom = (int)MathF.Round(rect.Y + rect.Height);
-            scissor = new SDL3.SDL.Rect
-            {
-                X = x,
-                Y = y,
-                W = right - x,
-                H = bottom - y
-            };
-        }
-        else
-        {
-            scissor = new SDL3.SDL.Rect { X = 0, Y = 0, W = targetWidth, H = targetHeight };
-        }
+        var scissor = ComputeScissor(targetWidth, targetHeight);
 
         bool isPostProcessTarget = _hasDistinctPostProcessFormat &&
             !isUserRenderTarget &&
-            _renderTargetManager.UsePostProcessing &&
-            !_postProcessingAppliedThisFrame &&
-            _renderTargetManager.MainRenderTarget != null;
+            ActivePostProcessTarget != null;
 
         nint pipeline = isPostProcessTarget
             ? _postProcessBlendModePipelines[(int)_stateManager.CurrentBlendMode]
@@ -703,26 +796,11 @@ internal sealed partial class SDL3Renderer : IRenderer, ISDL3WindowProvider, ITe
         var (renderTarget, targetWidth, targetHeight, isUserRenderTarget, userRenderTarget) = ResolveRenderTargetInfo();
         if (renderTarget == nint.Zero) return;
 
-        SDL3.SDL.Rect scissor;
-        if (_stateManager.CurrentScissorRect.HasValue)
-        {
-            var rect = _stateManager.CurrentScissorRect.Value;
-            int x = (int)MathF.Round(rect.X);
-            int y = (int)MathF.Round(rect.Y);
-            int right = (int)MathF.Round(rect.X + rect.Width);
-            int bottom = (int)MathF.Round(rect.Y + rect.Height);
-            scissor = new SDL3.SDL.Rect { X = x, Y = y, W = right - x, H = bottom - y };
-        }
-        else
-        {
-            scissor = new SDL3.SDL.Rect { X = 0, Y = 0, W = targetWidth, H = targetHeight };
-        }
+        var scissor = ComputeScissor(targetWidth, targetHeight);
 
         bool isPostProcessTarget = _hasDistinctPostProcessFormat &&
             !isUserRenderTarget &&
-            _renderTargetManager.UsePostProcessing &&
-            !_postProcessingAppliedThisFrame &&
-            _renderTargetManager.MainRenderTarget != null;
+            ActivePostProcessTarget != null;
 
         nint pipeline = isPostProcessTarget
             ? _particlePostProcessBlendModePipelines[(int)blendMode]
@@ -758,12 +836,10 @@ internal sealed partial class SDL3Renderer : IRenderer, ISDL3WindowProvider, ITe
                     $"Unsupported render target type: {rt.GetType().Name} does not expose a GPU texture handle");
             return (concreteRt.TextureHandle, rt.Width, rt.Height, true, concreteRt);
         }
-        if (_renderTargetManager.UsePostProcessing &&
-            !_postProcessingAppliedThisFrame &&
-            _renderTargetManager.MainRenderTarget != null)
+        var postProcessTarget = ActivePostProcessTarget;
+        if (postProcessTarget != null)
         {
-            var mainRT = _renderTargetManager.MainRenderTarget;
-            return (mainRT.TextureHandle, mainRT.Width, mainRT.Height, false, null);
+            return (postProcessTarget.TextureHandle, postProcessTarget.Width, postProcessTarget.Height, false, null);
         }
         return (_frameManager.SwapchainTexture,
                 (int)_frameManager.SwapchainWidth,
@@ -1038,8 +1114,49 @@ internal sealed partial class SDL3Renderer : IRenderer, ISDL3WindowProvider, ITe
     private Matrix4x4 ComputeViewProjection(int targetWidth, int targetHeight)
     {
         var viewMatrix = _stateManager.Camera?.GetViewMatrix() ?? Matrix4x4.Identity;
+        if (_nativeUIActive)
+            viewMatrix *= _uiMatrix;
+
         var projection = Matrix4x4.CreateOrthographicOffCenter(0, targetWidth, targetHeight, 0, -1, 1);
         return viewMatrix * projection;
+    }
+
+    private SDL3.SDL.Rect ComputeScissor(int targetWidth, int targetHeight) =>
+        MapScissor(_stateManager.CurrentScissorRect, targetWidth, targetHeight, _nativeUIActive ? _uiTransform : null);
+
+    /// <summary>
+    /// Converts the scissor rectangle, in the units draws are issued in, to target pixels. Without a UI
+    /// transform the rectangle is used as is; with one it is mapped and kept inside the target.
+    /// </summary>
+    internal static SDL3.SDL.Rect MapScissor(Rectangle? scissor, int targetWidth, int targetHeight, UITransform? transform)
+    {
+        if (!scissor.HasValue)
+            return new SDL3.SDL.Rect { X = 0, Y = 0, W = targetWidth, H = targetHeight };
+
+        var rect = scissor.Value;
+        var topLeft = new Vector2(rect.X, rect.Y);
+        var bottomRight = new Vector2(rect.X + rect.Width, rect.Y + rect.Height);
+
+        if (transform is { } ui)
+        {
+            topLeft = ui.Apply(topLeft);
+            bottomRight = ui.Apply(bottomRight);
+        }
+
+        int x = (int)MathF.Round(topLeft.X);
+        int y = (int)MathF.Round(topLeft.Y);
+        int r = (int)MathF.Round(bottomRight.X);
+        int b = (int)MathF.Round(bottomRight.Y);
+
+        if (transform.HasValue)
+        {
+            x = Math.Clamp(x, 0, targetWidth);
+            y = Math.Clamp(y, 0, targetHeight);
+            r = Math.Clamp(r, x, targetWidth);
+            b = Math.Clamp(b, y, targetHeight);
+        }
+
+        return new SDL3.SDL.Rect { X = x, Y = y, W = r - x, H = b - y };
     }
 
     /// <remarks>
@@ -1066,6 +1183,26 @@ internal sealed partial class SDL3Renderer : IRenderer, ISDL3WindowProvider, ITe
             evt.Width, evt.Height);
     }
 
+    private void SyncViewport()
+    {
+        if (_viewport == null)
+            return;
+
+        var outputWidth = (int)_frameManager.SwapchainWidth;
+        var outputHeight = (int)_frameManager.SwapchainHeight;
+        if (outputWidth <= 0 || outputHeight <= 0)
+            return;
+
+        if (!SDL3.SDL.GetWindowSize(_window, out var windowWidth, out var windowHeight) ||
+            windowWidth <= 0 || windowHeight <= 0)
+        {
+            windowWidth = outputWidth;
+            windowHeight = outputHeight;
+        }
+
+        _viewport.Update(windowWidth, windowHeight, outputWidth, outputHeight);
+    }
+
     private void OnWindowHidden(WindowHiddenEvent evt)
     {
         _isRenderSuspended = true;
@@ -1088,7 +1225,7 @@ internal sealed partial class SDL3Renderer : IRenderer, ISDL3WindowProvider, ITe
     {
         if (_renderTargetManager.CurrentRenderTarget is { } rt)
             return (rt.Width, rt.Height);
-        return (_viewportWidth, _viewportHeight);
+        return (Width, Height);
     }
 
     public void Dispose()

@@ -11,7 +11,7 @@ public readonly struct TextRun
     public string Text { get; init; } = string.Empty;
     public Color Color { get; init; } = Color.White;
     public IFont? Font { get; init; }
-    public float FontSize { get; init; } = 16f;
+    public float? FontSize { get; init; }
     public TextStyle Style { get; init; } = TextStyle.Normal;
     
     /// <summary>

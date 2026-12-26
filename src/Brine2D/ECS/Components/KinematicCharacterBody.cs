@@ -60,6 +60,15 @@ public class KinematicCharacterBody : Component
     public int MaxSlides { get; set; } = 3;
 
     /// <summary>
+    /// Maximum distance in pixels the character is pushed out when it starts a tick overlapping a
+    /// static or kinematic solid. Shape casts ignore shapes they start inside, so an overlapping
+    /// character would otherwise fall through the floor. The push uses the shortest of up, down,
+    /// left and right; if none clears the solid within this distance the character is left in place.
+    /// Default is 16. Set to 0 to disable.
+    /// </summary>
+    public float MaxDepenetration { get; set; } = 16f;
+
+    /// <summary>
     /// Maximum distance in pixels to probe downward for a floor surface when the character
     /// leaves the ground. When greater than zero, the character snaps to the floor if a solid
     /// surface is found within this distance — useful for keeping the character grounded on

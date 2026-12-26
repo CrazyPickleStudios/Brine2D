@@ -195,7 +195,13 @@ internal sealed class SDL3RenderTargetManager : IDisposable
             width, height);
     }
 
-    public bool ApplyPostProcessing(
+    /// <summary>
+    /// Runs the scene post-processing chain. When a presenter (letterbox) is registered, the
+    /// result stays in an intermediate design-resolution target so overlay content can still be
+    /// drawn in design space before <see cref="Present"/> scales it to the swapchain; otherwise
+    /// the last effect writes straight to the swapchain.
+    /// </summary>
+    public PostProcessApplyResult ApplyPostProcessing(
         IRenderer renderer, 
         nint swapchainTexture,
         nint commandBuffer,
@@ -203,14 +209,52 @@ internal sealed class SDL3RenderTargetManager : IDisposable
         int swapchainHeight)
     {
         if (!UsePostProcessing || _mainRenderTarget == null || _pingPongTarget == null || _postProcessPipeline == null)
-            return false;
-        
-        return _postProcessPipeline.Execute(
+            return default;
+
+        if (_postProcessPipeline.GetPresenter() != null)
+        {
+            var outputTexture = _postProcessPipeline.ExecuteToIntermediate(
+                renderer,
+                _mainRenderTarget.TextureHandle,
+                _pingPongTarget.TextureHandle,
+                commandBuffer,
+                swapchainWidth,
+                swapchainHeight);
+
+            var output = outputTexture == _pingPongTarget.TextureHandle ? _pingPongTarget : _mainRenderTarget;
+            return new PostProcessApplyResult(true, output);
+        }
+
+        var applied = _postProcessPipeline.Execute(
             renderer,
             _mainRenderTarget.TextureHandle, 
             swapchainTexture, 
             commandBuffer, 
             _pingPongTarget,
+            swapchainWidth,
+            swapchainHeight);
+
+        return new PostProcessApplyResult(applied, null);
+    }
+
+    /// <summary>
+    /// Scales the intermediate output produced by <see cref="ApplyPostProcessing"/> to the swapchain.
+    /// </summary>
+    public void Present(
+        IRenderer renderer,
+        RenderTarget source,
+        nint swapchainTexture,
+        nint commandBuffer,
+        int swapchainWidth,
+        int swapchainHeight)
+    {
+        _postProcessPipeline?.Present(
+            renderer,
+            source.TextureHandle,
+            source.Width,
+            source.Height,
+            swapchainTexture,
+            commandBuffer,
             swapchainWidth,
             swapchainHeight);
     }

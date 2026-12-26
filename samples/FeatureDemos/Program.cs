@@ -32,8 +32,8 @@ builder.Configure(options =>
 });
 
 // Optional features
-builder.Services.AddPostProcessing();
 builder.Services.AddLetterbox(1280, 720);
+builder.Services.AddGrayscaleEffect(1280, 720, enabled: false); // toggled by the Letterbox demo to show scene-only post-processing
 builder.Services.AddTextureAtlasing();
 builder.Services.AddTilemapServices();
 builder.Services.AddPhysics();
