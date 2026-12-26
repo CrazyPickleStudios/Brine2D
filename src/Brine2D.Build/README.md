@@ -173,6 +173,23 @@ All other file types in the folder are silently ignored.
 
 ---
 
+## Naming and Name Collisions
+
+Folder and file names become PascalCase identifiers (`my-sprite.png` becomes `MySprite`). Files with the same name in different folders never clash, because each folder is its own nested class (`Assets.Enemies.Player` and `Assets.Hero.Player`).
+
+When two entries in the **same** folder would get the same identifier, the generated code stays valid:
+
+| Clash | Result |
+|---|---|
+| `coin.png` and `coin.ogg` | `CoinPng` and `CoinOgg` |
+| `my-sprite.png` and `my_sprite.png` | `MySpritePng` and `MySpritePng2` |
+| Folder `player/` and file `player.png` | `Player` (the folder) and `PlayerPng` (the file) |
+| `images/images.png` | `Images.ImagesPng` (a member cannot share its enclosing type's name) |
+
+Files without a clash keep their plain name. Folder names keep their dots (`v1.2/` becomes `V12`).
+
+---
+
 ## Configuration
 
 All properties are optional. Override any of them in your `.csproj`:

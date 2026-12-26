@@ -166,9 +166,25 @@ internal sealed partial class SDL3Renderer : IRenderer, ISDL3WindowProvider, ITe
     public int Height => UsesDesignResolution ? _viewport!.DesignHeight : _viewportHeight;
 
     private bool UsesDesignResolution =>
-        _viewport is { IsFixedResolution: true } &&
-        _renderTargetManager.UsePostProcessing &&
-        (!_postProcessingAppliedThisFrame || _overlayTarget != null || _nativeUIActive);
+        ReportsDesignResolution(
+            _viewport is { IsFixedResolution: true },
+            _renderTargetManager.UsePostProcessing,
+            _frameManager.HasActiveFrame,
+            _postProcessingAppliedThisFrame,
+            _overlayTarget != null,
+            _nativeUIActive);
+
+    // Between frames the applied flag is stale, so nothing is drawing at window resolution and scenes loading then must see the design size.
+    internal static bool ReportsDesignResolution(
+        bool isFixedResolution,
+        bool usePostProcessing,
+        bool hasActiveFrame,
+        bool postProcessingApplied,
+        bool overlayActive,
+        bool nativeUIActive) =>
+        isFixedResolution &&
+        usePostProcessing &&
+        (!hasActiveFrame || !postProcessingApplied || overlayActive || nativeUIActive);
 
     /// <summary>
     /// The post-processing target that draws currently land in, or <see langword="null"/> when they

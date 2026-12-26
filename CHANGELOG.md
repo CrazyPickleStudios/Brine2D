@@ -5,6 +5,26 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [1.3.1] - 2026
+
+### Fixed
+
+- **`IRenderer.Width` and `Height` between frames.** With a fixed design resolution and post-processing,
+  both reported the window size between frames, so anything created then (a `UICanvas`, a camera, a
+  scene loading) was sized wrongly. They now report the design size.
+- **`UIButton` drew its grey border over textured buttons.** A button with a nine-slice texture no
+  longer gets the 2px border drawn on top of it. Flat-colour buttons are unchanged.
+- **`UIButton` focus ring on textured buttons.** The keyboard and gamepad focus ring (`FocusColor`) is
+  still drawn when a textured button has focus.
+- **Brine2D.Build 1.1.1: generated `Assets` class no longer fails to compile on name clashes.**
+  `coin.png` next to `coin.ogg`, `my-sprite.png` next to `my_sprite.png`, a folder next to a file with
+  the same name, and a file named like its own folder (error CS0542) now get an extension or numeric
+  suffix (`CoinPng`, `CoinOgg`, `MySpritePng2`, `PlayerPng`, `ImagesPng`). Names without a clash are
+  unchanged. Folder names with dots (`v1.2`) keep every segment (`V12`) instead of losing the part after
+  the dot. See the Brine2D.Build README.
+
+---
+
 ## [1.3.0] - 2026
 
 ### Added

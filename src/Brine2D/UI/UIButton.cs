@@ -186,12 +186,16 @@ public class UIButton : IUIComponent, IAnchoredUIComponent
         else
             renderer.DrawRectangleFilled(Position.X, Position.Y, Size.X, Size.Y, currentColor);
 
-        var borderColor = _isFocused ? FocusColor :
-                          Enabled ? new Color(150, 150, 150) : new Color(100, 100, 100);
-        renderer.DrawRectangleFilled(Position.X, Position.Y, Size.X, 2f, borderColor);
-        renderer.DrawRectangleFilled(Position.X, Position.Y + Size.Y - 2f, Size.X, 2f, borderColor);
-        renderer.DrawRectangleFilled(Position.X, Position.Y, 2f, Size.Y, borderColor);
-        renderer.DrawRectangleFilled(Position.X + Size.X - 2f, Position.Y, 2f, Size.Y, borderColor);
+        // A textured button already carries its own border art, so only the focus ring is drawn over it.
+        if (activeTexture == null || _isFocused)
+        {
+            var borderColor = _isFocused ? FocusColor :
+                              Enabled ? new Color(150, 150, 150) : new Color(100, 100, 100);
+            renderer.DrawRectangleFilled(Position.X, Position.Y, Size.X, 2f, borderColor);
+            renderer.DrawRectangleFilled(Position.X, Position.Y + Size.Y - 2f, Size.X, 2f, borderColor);
+            renderer.DrawRectangleFilled(Position.X, Position.Y, 2f, Size.Y, borderColor);
+            renderer.DrawRectangleFilled(Position.X + Size.X - 2f, Position.Y, 2f, Size.Y, borderColor);
+        }
 
         if (!string.IsNullOrEmpty(Text))
         {

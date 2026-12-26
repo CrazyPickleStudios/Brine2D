@@ -60,10 +60,11 @@ bool IsKnownAsset(string ext) =>
 var normalizedRoot = AssetsFolder.Replace('\\', '/').TrimEnd('/');
 var prefix         = normalizedRoot + "/";
 
-// Convert a raw filename or folder name to a valid PascalCase identifier
-static string ToIdent(string raw)
+// Convert a raw filename or folder name to a valid PascalCase identifier.
+// Folder names keep their dots ("v1.2" -> "V12"); only file names lose their extension.
+static string ToIdent(string raw, bool isFile)
 {
-    var name  = Path.GetFileNameWithoutExtension(raw);
+    var name  = isFile ? Path.GetFileNameWithoutExtension(raw) : raw;
     var parts = Regex.Split(name, @"[^a-zA-Z0-9]+");
     var pascal = string.Concat(
         parts.Where(p => p.Length > 0)
@@ -72,6 +73,55 @@ static string ToIdent(string raw)
     if (char.IsDigit(pascal[0])) pascal = "_" + pascal;
     return pascal;
 }
+
+// "coin.png" -> "Png"; used to tell apart files that sanitise to the same identifier.
+static string ExtensionSuffix(string fileName)
+{
+    var ext = Path.GetExtension(fileName).TrimStart('.');
+    if (ext.Length == 0) return "File";
+    return char.ToUpperInvariant(ext[0]) + ext.Substring(1).ToLowerInvariant();
+}
+
+var reservedMembers = new[]
+    { "Equals", "GetHashCode", "GetType", "ToString", "ReferenceEquals", "MemberwiseClone", "Finalize" };
+
+// Assigns a unique C# identifier to every entry in one folder.
+// Folders keep their name. A file that shares its identifier with another entry, with the
+// enclosing type, or with an object member gets its extension appended (CoinPng / CoinOgg).
+// Anything still clashing gets a numeric suffix, so the output always compiles.
+Func<SortedDictionary<string, object>, string, Dictionary<string, string>> ResolveIdents = (dict, enclosing) =>
+{
+    var result = new Dictionary<string, string>();
+    var used = new HashSet<string>(reservedMembers) { enclosing };
+
+    var baseIdents = dict.Keys.ToDictionary(k => k, k => ToIdent(k, dict[k] is string));
+    var baseCounts = baseIdents.Values.GroupBy(v => v).ToDictionary(g => g.Key, g => g.Count());
+
+    var folders = dict.Keys.Where(k => !(dict[k] is string)).ToList();
+    var files   = dict.Keys.Where(k => dict[k] is string).ToList();
+
+    Action<string, bool> Assign = (key, addExtension) =>
+    {
+        var candidate = baseIdents[key];
+        if (addExtension) candidate += ExtensionSuffix(key);
+
+        var start = candidate;
+        var n = 2;
+        while (used.Contains(candidate)) candidate = start + n++;
+
+        used.Add(candidate);
+        result[key] = candidate;
+    };
+
+    foreach (var key in folders) Assign(key, false);
+
+    // Uncontested files claim their plain name first so a suffixed name can never displace them.
+    var uncontested = files.Where(k => baseCounts[baseIdents[k]] == 1 && !used.Contains(baseIdents[k])).ToList();
+    foreach (var key in uncontested) Assign(key, false);
+    foreach (var key in files.Except(uncontested)) Assign(key, true);
+
+    return result;
+};
 
 // Build a nested folder tree from the flat ItemGroup.
 // Node value is either a string (file path) or another SortedDictionary (folder).
@@ -106,11 +156,12 @@ foreach (var item in AssetFiles)
 // Recursive emitter
 var body = new StringBuilder();
 
-Action<SortedDictionary<string, object>, int> Emit = null;
-Emit = (dict, depth) =>
+Action<SortedDictionary<string, object>, int, string> Emit = null;
+Emit = (dict, depth, enclosing) =>
 {
     var pad  = new string(' ', (depth + 1) * 4);
     bool firstItem = true;
+    var idents = ResolveIdents(dict, enclosing);
 
     foreach (var kvp in dict)
     {
@@ -120,7 +171,7 @@ Emit = (dict, depth) =>
         if (kvp.Value is string filePath)
         {
             // File leaf -> const string
-            var ident = ToIdent(kvp.Key);
+            var ident = idents[kvp.Key];
             var ext   = Path.GetExtension(kvp.Key).ToLowerInvariant();
 
             if (fontExts.Contains(ext))
@@ -138,17 +189,17 @@ Emit = (dict, depth) =>
         else if (kvp.Value is SortedDictionary<string, object> sub)
         {
             // Folder -> nested static class
-            var ident = ToIdent(kvp.Key);
+            var ident = idents[kvp.Key];
             body.AppendLine($"{pad}/// <summary>Assets in {kvp.Key}/</summary>");
             body.AppendLine($"{pad}public static class {ident}");
             body.AppendLine($"{pad}{{");
-            Emit(sub, depth + 1);
+            Emit(sub, depth + 1, ident);
             body.AppendLine($"{pad}}}");
         }
     }
 };
 
-Emit(root, 0);
+Emit(root, 0, ClassName);
 
 // Assemble the final file
 var file = new StringBuilder();

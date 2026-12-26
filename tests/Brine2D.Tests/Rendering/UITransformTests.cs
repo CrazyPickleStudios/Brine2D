@@ -112,4 +112,55 @@ public class UITransformTests
         rect.W.Should().Be(0);
         rect.H.Should().Be(0);
     }
+
+    [Fact]
+    public void ReportsDesignResolution_BetweenFramesAfterPostProcessing_IsTrue()
+    {
+        var result = SDL3Renderer.ReportsDesignResolution(
+            isFixedResolution: true,
+            usePostProcessing: true,
+            hasActiveFrame: false,
+            postProcessingApplied: true,
+            overlayActive: false,
+            nativeUIActive: false);
+
+        result.Should().BeTrue();
+    }
+
+    [Fact]
+    public void ReportsDesignResolution_InFrameAfterPostProcessingWithoutOverlay_IsFalse()
+    {
+        var result = SDL3Renderer.ReportsDesignResolution(
+            isFixedResolution: true,
+            usePostProcessing: true,
+            hasActiveFrame: true,
+            postProcessingApplied: true,
+            overlayActive: false,
+            nativeUIActive: false);
+
+        result.Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(false, false, false, true)]
+    [InlineData(true, true, false, true)]
+    [InlineData(true, false, true, true)]
+    [InlineData(true, false, false, false)]
+    public void ReportsDesignResolution_InFrame_FollowsPhase(bool postProcessingApplied, bool overlayActive, bool nativeUIActive, bool expected)
+    {
+        var result = SDL3Renderer.ReportsDesignResolution(true, true, true, postProcessingApplied, overlayActive, nativeUIActive);
+
+        result.Should().Be(expected);
+    }
+
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    public void ReportsDesignResolution_WithoutFixedResolutionAndPostProcessing_IsFalse(bool isFixedResolution, bool usePostProcessing)
+    {
+        var result = SDL3Renderer.ReportsDesignResolution(isFixedResolution, usePostProcessing, false, false, false, false);
+
+        result.Should().BeFalse();
+    }
 }

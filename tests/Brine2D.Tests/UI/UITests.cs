@@ -1311,6 +1311,71 @@ public class UITests
 
     #endregion
 
+    #region UIButton — Border and focus ring
+
+    private static readonly Color DefaultBorderColor = new Color(150, 150, 150);
+
+    [Fact]
+    public void UIButton_Render_FlatFill_DrawsBorder()
+    {
+        var renderer = MakeRenderer();
+        var button = new UIButton("X", new Vector2(0f, 0f), new Vector2(80f, 30f));
+
+        button.Render(renderer);
+
+        renderer.Received(4).DrawRectangleFilled(Arg.Any<float>(), Arg.Any<float>(), Arg.Any<float>(), Arg.Any<float>(), DefaultBorderColor);
+    }
+
+    [Fact]
+    public void UIButton_Render_Textured_NotFocused_DrawsNoBorder()
+    {
+        var renderer = MakeRenderer();
+        var button = new UIButton("X", new Vector2(0f, 0f), new Vector2(80f, 30f))
+        {
+            NormalTexture = Substitute.For<ITexture>()
+        };
+
+        button.Render(renderer);
+
+        renderer.Received(1).DrawNineSlice(button.NormalTexture, Arg.Any<Rectangle>(), Arg.Any<NineSliceBorder>(), Arg.Any<Color>());
+        renderer.DidNotReceive().DrawRectangleFilled(Arg.Any<float>(), Arg.Any<float>(), Arg.Any<float>(), Arg.Any<float>(), Arg.Any<Color>());
+    }
+
+    [Fact]
+    public void UIButton_Render_Textured_Focused_DrawsFocusRingOnly()
+    {
+        var renderer = MakeRenderer();
+        var focusColor = new Color(10, 200, 30);
+        var button = new UIButton("X", new Vector2(0f, 0f), new Vector2(80f, 30f))
+        {
+            NormalTexture = Substitute.For<ITexture>(),
+            FocusColor = focusColor
+        };
+        button.SetFocused(true);
+
+        button.Render(renderer);
+
+        renderer.Received(4).DrawRectangleFilled(Arg.Any<float>(), Arg.Any<float>(), Arg.Any<float>(), Arg.Any<float>(), focusColor);
+        renderer.DidNotReceive().DrawRectangleFilled(Arg.Any<float>(), Arg.Any<float>(), Arg.Any<float>(), Arg.Any<float>(), DefaultBorderColor);
+    }
+
+    [Fact]
+    public void UIButton_Render_Textured_Disabled_DrawsNoBorder()
+    {
+        var renderer = MakeRenderer();
+        var button = new UIButton("X", new Vector2(0f, 0f), new Vector2(80f, 30f))
+        {
+            DisabledTexture = Substitute.For<ITexture>(),
+            Enabled = false
+        };
+
+        button.Render(renderer);
+
+        renderer.DidNotReceive().DrawRectangleFilled(Arg.Any<float>(), Arg.Any<float>(), Arg.Any<float>(), Arg.Any<float>(), Arg.Any<Color>());
+    }
+
+    #endregion
+
     #region UIButton — TextAlignment
 
     [Fact]
