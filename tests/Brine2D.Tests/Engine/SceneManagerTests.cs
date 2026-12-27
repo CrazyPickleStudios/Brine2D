@@ -386,6 +386,135 @@ public class SceneManagerTests : TestBase
         probe.Received(1).ProcessMouseInput(input, Arg.Any<bool>());
     }
 
+    private static readonly Vector2 OverButton = new(50f, 30f);
+    private static readonly Vector2 AwayFromButton = new(500f, 500f);
+
+    private async Task<(SceneManager Manager, SimpleScene Scene, IInputContext Input, InputLayerManager? Layers)> LoadSceneWithButtonAsync(
+        bool withLayerManager, bool autoWire = true)
+    {
+        var button = new UIButton("Go", new Vector2(10f, 10f), new Vector2(100f, 40f));
+        var input = CreateMouseInput(AwayFromButton);
+        var factory = CreateCanvasScopeFactory(withLayerManager, input);
+#pragma warning disable CS0618
+        var manager = CreateManager(
+            factory,
+            input: input,
+            options: new Brine2DOptions { LoadingScreenMinimumDisplayMs = 0, AutoWireUICanvas = autoWire });
+#pragma warning restore CS0618
+        var scene = new SimpleScene();
+        await manager.LoadInitialSceneAsync<SimpleScene>(
+            sp => { sp.GetRequiredService<UICanvas>().Add(button); return scene; },
+            CancellationToken.None);
+        var layers = withLayerManager ? factory.CreateScope().ServiceProvider.GetRequiredService<InputLayerManager>() : null;
+        return (manager, scene, input, layers);
+    }
+
+    [Fact]
+    public async Task UIConsumedMouse_WithoutLayerManager_IsTrueOverUIAndFalseAwayFromIt()
+    {
+        var (manager, scene, input, _) = await LoadSceneWithButtonAsync(withLayerManager: false);
+        await using var _ = manager;
+
+        input.MousePosition.Returns(OverButton);
+        manager.Update(default);
+        var over = scene.UIConsumedMouse;
+
+        input.MousePosition.Returns(AwayFromButton);
+        manager.Update(default);
+
+        Assert.True(over);
+        Assert.False(scene.UIConsumedMouse);
+    }
+
+    [Fact]
+    public async Task UIConsumedMouse_WithLayerManager_IsTrueOverUIAndFalseAwayFromIt()
+    {
+        var (manager, scene, input, layers) = await LoadSceneWithButtonAsync(withLayerManager: true);
+        await using var _ = manager;
+
+        input.MousePosition.Returns(OverButton);
+        layers!.ProcessInput();
+        var over = scene.UIConsumedMouse;
+
+        input.MousePosition.Returns(AwayFromButton);
+        layers.ProcessInput();
+
+        Assert.True(over);
+        Assert.False(scene.UIConsumedMouse);
+    }
+
+    [Fact]
+    public async Task UIConsumedMouse_WithAnotherLayerConsumingInput_IsTrue()
+    {
+        var (manager, scene, _, layers) = await LoadSceneWithButtonAsync(withLayerManager: true);
+        await using var _ = manager;
+        var other = Substitute.For<IInputLayer>();
+        other.Priority.Returns(5000);
+        other.ProcessMouseInput(Arg.Any<IInputContext>(), Arg.Any<bool>()).Returns(true);
+        layers!.RegisterLayer(other);
+
+        layers.ProcessInput();
+
+        Assert.True(scene.UIConsumedMouse);
+    }
+
+    [Fact]
+    public async Task UIConsumed_BeforeAnyInputProcessed_IsFalse()
+    {
+        var (manager, scene, _, _) = await LoadSceneWithButtonAsync(withLayerManager: false);
+        await using var _ = manager;
+
+        Assert.False(scene.UIConsumedMouse);
+        Assert.False(scene.UIConsumedKeyboard);
+        Assert.False(scene.UIConsumedGamepad);
+    }
+
+    [Fact]
+    public async Task UIConsumedKeyboard_WhileATextInputHasFocus_IsTrue()
+    {
+        var input = CreateMouseInput(new Vector2(50f, 20f));
+        var textInput = new UITextInput(new Vector2(10f, 10f), new Vector2(100f, 30f));
+        var scene = new SimpleScene();
+        await using var manager = CreateManager(CreateCanvasScopeFactory(false, input), input: input);
+        await manager.LoadInitialSceneAsync<SimpleScene>(
+            sp => { sp.GetRequiredService<UICanvas>().Add(textInput); return scene; },
+            CancellationToken.None);
+
+        SetLeftButton(input, pressed: true, released: false);
+        manager.Update(default);
+        SetLeftButton(input, pressed: false, released: true);
+        manager.Update(default);
+
+        Assert.True(scene.UIConsumedKeyboard);
+    }
+
+    [Fact]
+    public async Task UIConsumedMouse_WhenCanvasWiringDisabled_IsFalse()
+    {
+        var (manager, scene, input, _) = await LoadSceneWithButtonAsync(withLayerManager: false, autoWire: false);
+        await using var _ = manager;
+
+        input.MousePosition.Returns(OverButton);
+        manager.Update(default);
+
+        Assert.False(scene.UIConsumedMouse);
+    }
+
+    [Fact]
+    public async Task UIConsumedMouse_AfterSceneChangeToSceneWithoutHover_IsFalse()
+    {
+        var (manager, _, input, _) = await LoadSceneWithButtonAsync(withLayerManager: false);
+        await using var _ = manager;
+        input.MousePosition.Returns(OverButton);
+        manager.Update(default);
+        var next = new SimpleScene();
+
+        await manager.LoadInitialSceneAsync<SimpleScene>(sp => next, CancellationToken.None);
+        manager.Update(default);
+
+        Assert.False(next.UIConsumedMouse);
+    }
+
 #pragma warning disable CS0618
     [Fact]
     public async Task CanvasWiring_Disabled_DoesNotUpdateOrRenderCanvas()

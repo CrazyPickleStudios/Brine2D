@@ -1,6 +1,7 @@
 using Brine2D.Core;
 using Brine2D.Engine;
 using Brine2D.Hosting;
+using Brine2D.Input;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 
@@ -20,6 +21,26 @@ public class GameApplicationSmokeTests
     public async Task Build_InHeadlessMode_SucceedsAndDisposesCleanly()
     {
         await using var game = HeadlessBuilder().Build();
+    }
+
+    [Fact]
+    public async Task Build_InHeadlessMode_RegistersTheInputLayerManagerByDefault()
+    {
+        await using var game = HeadlessBuilder().Build();
+
+        Assert.NotNull(game.Services.GetService<InputLayerManager>());
+    }
+
+    [Fact]
+    public async Task Build_WithUseInputLayers_RegistersASingleInputLayerManager()
+    {
+        var builder = HeadlessBuilder().ConfigureBrine2D(b => b.UseInputLayers());
+        await using var game = builder.Build();
+
+        Assert.Equal(1, game.Services.GetServices<InputLayerManager>().Count());
+        Assert.Same(
+            game.Services.GetRequiredService<InputLayerManager>(),
+            game.Services.GetRequiredService<InputLayerManager>());
     }
 
     [Fact]

@@ -1238,7 +1238,6 @@ builder.Services.AddSingleton<IPlayerService, PlayerService>();
 builder.Services.AddSingleton<ISaveSystem, LocalSaveSystem>();
 
 // Optional features
-builder.ConfigureBrine2D(b => b.UseInputLayers()); // context-sensitive input routing
 builder.Services.AddPhysics();                      // Box2D rigid-body physics
 builder.Services.AddPhysicsLayers(layers => { ... }); // named layer registry
 builder.Services.AddPostProcessing();
@@ -1247,6 +1246,8 @@ builder.Services.AddTilemapServices();
 builder.Services.AddUICanvas();
 builder.Services.AddPerformanceMonitoring();
 ~~~
+
+The input layer manager is always registered, and each scene's `UICanvas` is a layer in it. To skip your own click handling when the UI already took the input, check `UIConsumedMouse`, `UIConsumedKeyboard` or `UIConsumedGamepad` in `OnUpdate`.
 
 ---
 

@@ -5,6 +5,28 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [2.0.0-rc.5] - 2026
+
+### Added
+
+- **`UIConsumedMouse`, `UIConsumedKeyboard` and `UIConsumedGamepad` on scenes.** They are true when the
+  scene's `UICanvas` (or another input layer) took that input this frame, such as a click on a button or a
+  press over a blocking panel, so a game can skip its own click handling when the UI already used it instead
+  of ignoring clicks over a panel by position. They need no setup and work from `OnUpdate` and
+  `OnFixedUpdate`. Without an input layer manager they report the canvas result directly.
+- **`UIButton.IsHovered` and `UIButton.IsPressed`.** Public read-only state, so game code can stop an idle
+  pulse under the pointer without hit-testing the mouse itself. Both are false while the button is
+  disabled, and `ForcePressed` does not change `IsPressed`.
+
+### Changed
+
+- **`InputLayerManager` is registered by default in headless hosts too.** Windowed hosts already registered
+  it, so scenes could read it without `UseInputLayers()`; headless hosts now match.
+- **`UseInputLayers()` is now optional and no longer registers a second manager.** It only makes sure the
+  manager exists, and its documentation points at the new scene properties.
+
+---
+
 ## [2.0.0-rc.4] - 2026
 
 ### Added

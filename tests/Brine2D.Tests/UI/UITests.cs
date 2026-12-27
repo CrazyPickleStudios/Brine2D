@@ -7088,6 +7088,85 @@ public class UIReviewFixTests
 
     #endregion
 
+    #region UIButton — public hover and press state
+
+    private static (UICanvas Canvas, IInputContext Input, UIButton Button) MakeCanvasWithButton()
+    {
+        var input = Substitute.For<IInputContext>();
+        input.MousePosition.Returns(new Vector2(500f, 500f));
+        var canvas = new UICanvas(input);
+        var button = new UIButton("Go", new Vector2(10f, 10f), new Vector2(100f, 40f));
+        canvas.Add(button);
+        return (canvas, input, button);
+    }
+
+    [Fact]
+    public void UIButton_IsHoveredAndIsPressed_DefaultToFalse()
+    {
+        var button = new UIButton("Go", Vector2.Zero, new Vector2(100f, 40f));
+
+        button.IsHovered.Should().BeFalse();
+        button.IsPressed.Should().BeFalse();
+    }
+
+    [Fact]
+    public void UIButton_IsHovered_FollowsThePointer()
+    {
+        var (canvas, input, button) = MakeCanvasWithButton();
+
+        input.MousePosition.Returns(new Vector2(50f, 30f));
+        canvas.ProcessMouseInput(input, false);
+        var overButton = button.IsHovered;
+
+        input.MousePosition.Returns(new Vector2(500f, 500f));
+        canvas.ProcessMouseInput(input, false);
+
+        overButton.Should().BeTrue();
+        button.IsHovered.Should().BeFalse();
+    }
+
+    [Fact]
+    public void UIButton_IsPressed_IsTrueWhileTheMouseIsHeldAndClearsOnRelease()
+    {
+        var (canvas, input, button) = MakeCanvasWithButton();
+        input.MousePosition.Returns(new Vector2(50f, 30f));
+
+        input.IsMouseButtonPressed(MouseButton.Left).Returns(true);
+        canvas.ProcessMouseInput(input, false);
+        var whileHeld = button.IsPressed;
+
+        input.IsMouseButtonPressed(MouseButton.Left).Returns(false);
+        input.IsMouseButtonReleased(MouseButton.Left).Returns(true);
+        canvas.ProcessMouseInput(input, false);
+
+        whileHeld.Should().BeTrue();
+        button.IsPressed.Should().BeFalse();
+    }
+
+    [Fact]
+    public void UIButton_ForcePressed_DoesNotChangeIsPressed()
+    {
+        var button = new UIButton("Go", Vector2.Zero, new Vector2(100f, 40f)) { ForcePressed = true };
+
+        button.IsPressed.Should().BeFalse();
+    }
+
+    [Fact]
+    public void UIButton_DisabledWhileHoveredAndPressed_ReportsFalse()
+    {
+        var (canvas, input, button) = MakeCanvasWithButton();
+        input.MousePosition.Returns(new Vector2(50f, 30f));
+        input.IsMouseButtonPressed(MouseButton.Left).Returns(true);
+        canvas.ProcessMouseInput(input, false);
+
+        button.Enabled = false;
+
+        button.IsHovered.Should().BeFalse();
+        button.IsPressed.Should().BeFalse();
+    }
+
+    #endregion
+
     #region UIRichTextLabel — fixed box, cap-height centring and outline
 
     private static UIRichTextLabel MakeBoxRichLabel(string text = "Hi") =>

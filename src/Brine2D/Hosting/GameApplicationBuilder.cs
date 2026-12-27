@@ -322,6 +322,7 @@ public sealed class GameApplicationBuilder
             Services.TryAddSingleton<ITextureLoader, HeadlessTextureLoader>();
             Services.TryAddSingleton<IFontLoader, HeadlessFontLoader>();
             Services.TryAddSingleton<IInputContext, HeadlessInputContext>();
+            Services.TryAddSingleton<InputLayerManager>();
             Services.TryAddSingleton<IAudioService, HeadlessAudioService>();
             Services.TryAddSingleton<ISoundLoader>(sp => sp.GetRequiredService<IAudioService>());
             Services.TryAddSingleton<IMusicLoader>(sp => sp.GetRequiredService<IAudioService>());

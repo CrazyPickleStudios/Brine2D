@@ -17,6 +17,7 @@ public abstract class SceneBase
     private IInputContext? _input;
     private IAudioPlayer? _audio;
     private IGameContext? _game;
+    private UIInputState? _uiInput;
     private bool _isUnloading;
 
     private protected static InvalidOperationException NotReady(string name) => new(
@@ -92,6 +93,26 @@ public abstract class SceneBase
     }
 
     /// <summary>
+    /// True when the scene's <see cref="Brine2D.UI.UICanvas"/> (or another input layer) took the mouse this
+    /// frame, for example a click on a button or a press over a blocking panel. Check it before treating a
+    /// click as a game action so clicking a HUD does not also shoot or select in the play field. Valid from
+    /// <see cref="OnUpdate"/> and <see cref="OnFixedUpdate"/>; it needs no setup.
+    /// </summary>
+    protected internal bool UIConsumedMouse => _uiInput?.MouseConsumed ?? false;
+
+    /// <summary>
+    /// True when the UI took keyboard input this frame, for example while a text box has focus or a button
+    /// handles Enter. See <see cref="UIConsumedMouse"/>.
+    /// </summary>
+    protected internal bool UIConsumedKeyboard => _uiInput?.KeyboardConsumed ?? false;
+
+    /// <summary>
+    /// True when the UI took gamepad input this frame, for example while navigating focus between buttons.
+    /// See <see cref="UIConsumedMouse"/>.
+    /// </summary>
+    protected internal bool UIConsumedGamepad => _uiInput?.GamepadConsumed ?? false;
+
+    /// <summary>
     /// Gets the display name of this scene. Defaults to the class name.
     /// Override to provide a custom name for logging, debug overlays, or save/load systems.
     /// </summary>
@@ -105,6 +126,8 @@ public abstract class SceneBase
     /// <see cref="Logger"/> and <see cref="Game"/> remain accessible after this point.
     /// </summary>
     internal void BeginUnload() => _isUnloading = true;
+
+    internal void SetUIInputState(UIInputState state) => _uiInput = state;
 
     /// <summary>
     /// Called when the scene is being loaded. Override to load assets.

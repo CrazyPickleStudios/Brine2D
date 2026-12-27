@@ -63,6 +63,7 @@ internal sealed class SceneManager : ISceneManager, ISceneLoop, IAsyncDisposable
     private readonly bool _autoWireCanvas;
     private UICanvas? _sceneCanvas;
     private InputLayerManager? _canvasLayerManager;
+    private readonly UIInputState _uiInput = new();
 
     // Read and written exclusively on the main thread: set in BeginFrame() and
     // ProcessDeferredTransitions(), read in LoadSceneCore overloads.
@@ -317,14 +318,18 @@ internal sealed class SceneManager : ISceneManager, ISceneLoop, IAsyncDisposable
             return;
 
         var input = _services.InputContext;
-        _sceneCanvas.ProcessKeyboardInput(input, false);
-        _sceneCanvas.ProcessMouseInput(input, false);
-        _sceneCanvas.ProcessGamepadInput(input, false);
+        _uiInput.Record(
+            _sceneCanvas.ProcessKeyboardInput(input, false),
+            _sceneCanvas.ProcessMouseInput(input, false),
+            _sceneCanvas.ProcessGamepadInput(input, false));
     }
 
     private void BindSceneCanvas(IServiceScope scope)
     {
         UnbindSceneCanvas();
+
+        var layers = scope.ServiceProvider.GetService<InputLayerManager>();
+        _uiInput.UseLayers(layers);
 
         if (!_autoWireCanvas)
             return;
@@ -334,7 +339,7 @@ internal sealed class SceneManager : ISceneManager, ISceneLoop, IAsyncDisposable
             return;
 
         _sceneCanvas = canvas;
-        _canvasLayerManager = scope.ServiceProvider.GetService<InputLayerManager>();
+        _canvasLayerManager = layers;
         _canvasLayerManager?.RegisterLayer(canvas);
     }
 
@@ -345,6 +350,7 @@ internal sealed class SceneManager : ISceneManager, ISceneLoop, IAsyncDisposable
 
         _sceneCanvas = null;
         _canvasLayerManager = null;
+        _uiInput.UseLayers(null);
     }
 
     public void Render(GameTime gameTime)
@@ -891,6 +897,7 @@ internal sealed class SceneManager : ISceneManager, ISceneLoop, IAsyncDisposable
         scene.Input = _services.InputContext;
         scene.Audio = _services.AudioPlayer;
         scene.Game = _services.GameContext;
+        scene.SetUIInputState(_uiInput);
     }
 
     private void SetupLoadingScene(LoadingScene loadingScene) => SetupSceneBase(loadingScene);

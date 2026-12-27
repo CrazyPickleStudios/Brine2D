@@ -185,6 +185,18 @@ public class UIButton : IUIComponent, IAnchoredUIComponent
     private bool _isFocused;
 
     /// <summary>
+    /// True while the pointer is over the button and it is enabled, so game code can react (for example to
+    /// stop a pulse animation) without hit-testing the mouse itself.
+    /// </summary>
+    public bool IsHovered => Enabled && _isHovered;
+
+    /// <summary>
+    /// True while the pointer is held down on the button and it is enabled. <see cref="ForcePressed"/> is
+    /// separate and does not change this.
+    /// </summary>
+    public bool IsPressed => Enabled && _isPressed;
+
+    /// <summary>
     /// Whether this button currently has keyboard focus.
     /// </summary>
     public bool IsFocused => _isFocused;
