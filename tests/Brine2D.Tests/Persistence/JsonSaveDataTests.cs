@@ -1,5 +1,7 @@
 using Brine2D.Persistence;
 using FluentAssertions;
+using Microsoft.Extensions.Logging;
+using NSubstitute;
 
 namespace Brine2D.Tests.Persistence;
 
@@ -159,5 +161,107 @@ public sealed class JsonSaveDataTests : IDisposable
     public void Options_ResolveDirectory_WithNothingConfigured_IsNotEmpty()
     {
         new SaveOptions().ResolveDirectory().Should().NotBeNullOrWhiteSpace();
+    }
+
+    [Fact]
+    public void TrySave_ValidKey_SavesAndReturnsTrue()
+    {
+        var saves = CreateSaves();
+
+        saves.TrySave("highscore", 99).Should().BeTrue();
+
+        saves.Load("highscore", 0).Should().Be(99);
+    }
+
+    [Fact]
+    public void TrySave_WhenFolderCannotBeCreated_ReturnsFalseWhereSaveThrows()
+    {
+        var blocker = _directory + "-blocker";
+        File.WriteAllText(blocker, "this file stands where the save folder should be");
+
+        try
+        {
+            var saves = new JsonSaveData(new SaveOptions { Directory = blocker });
+
+            saves.Invoking(s => s.Save("k", 1)).Should().Throw<IOException>();
+            saves.TrySave("k", 1).Should().BeFalse();
+        }
+        finally
+        {
+            File.Delete(blocker);
+        }
+    }
+
+    [Fact]
+    public void TrySave_WhenFolderCannotBeCreated_LogsAWarning()
+    {
+        var blocker = _directory + "-blocker";
+        File.WriteAllText(blocker, "blocked");
+        var logger = Substitute.For<ILogger<JsonSaveData>>();
+
+        try
+        {
+            new JsonSaveData(new SaveOptions { Directory = blocker }, logger).TrySave("k", 1);
+        }
+        finally
+        {
+            File.Delete(blocker);
+        }
+
+        logger.ReceivedCalls()
+            .Should().Contain(c => c.GetMethodInfo().Name == "Log" && (LogLevel)c.GetArguments()[0]! == LogLevel.Warning);
+    }
+
+    [Fact]
+    public void TrySave_InvalidKey_StillThrows()
+    {
+        CreateSaves().Invoking(s => s.TrySave("../escape", 1)).Should().Throw<ArgumentException>();
+    }
+
+    [Fact]
+    public void ISaveData_TrySave_DefaultImplementation_ReturnsFalseOnDiskErrors()
+    {
+        ISaveData ioFailure = new FailingSaveData(new IOException("disk full"));
+        ISaveData accessFailure = new FailingSaveData(new UnauthorizedAccessException());
+
+        ioFailure.TrySave("k", 1).Should().BeFalse();
+        accessFailure.TrySave("k", 1).Should().BeFalse();
+    }
+
+    [Fact]
+    public void ISaveData_TrySave_DefaultImplementation_DoesNotSwallowOtherExceptions()
+    {
+        ISaveData badKey = new FailingSaveData(new ArgumentException("bad key"));
+
+        badKey.Invoking(s => s.TrySave("k", 1)).Should().Throw<ArgumentException>();
+    }
+
+    [Fact]
+    public void ISaveData_TrySave_DefaultImplementation_ReturnsTrueWhenSaveSucceeds()
+    {
+        ISaveData working = new FailingSaveData(null);
+
+        working.TrySave("k", 1).Should().BeTrue();
+    }
+
+    private sealed class FailingSaveData(Exception? failure) : ISaveData
+    {
+        public bool Exists(string key) => false;
+
+        public void Save<T>(string key, T value)
+        {
+            if (failure != null)
+                throw failure;
+        }
+
+        public bool TryLoad<T>(string key, out T? value)
+        {
+            value = default;
+            return false;
+        }
+
+        public T Load<T>(string key, T defaultValue) => defaultValue;
+
+        public bool Delete(string key) => false;
     }
 }

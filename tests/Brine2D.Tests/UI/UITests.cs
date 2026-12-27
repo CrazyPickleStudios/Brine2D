@@ -1605,6 +1605,396 @@ public class UITests
 
     #endregion
 
+    #region UILabel — alignment in a fixed box
+
+    private static UILabel MakeBoxLabel(string text = "Hi") =>
+        new(text, new Vector2(100f, 100f)) { Size = new Vector2(200f, 50f) };
+
+    [Fact]
+    public void UILabel_Render_WithoutSize_SizesFromTextAndDrawsAtPosition()
+    {
+        var renderer = MakeRenderer(new Vector2(40f, 16f));
+        var label = new UILabel("Hi", new Vector2(10f, 20f)) { TextAlignment = TextAlignment.Center, VerticalAlignment = VerticalAlignment.Middle };
+
+        label.Render(renderer);
+
+        var draw = SingleTextDraw(renderer, "Hi");
+        draw.X.Should().Be(10f);
+        draw.Y.Should().Be(20f);
+        draw.Options.HorizontalAlign.Should().Be(TextAlignment.Left);
+        draw.Options.MaxWidth.Should().BeNull();
+        label.Size.Should().Be(new Vector2(40f, 16f));
+        label.AutoSize.Should().BeTrue();
+    }
+
+    [Fact]
+    public void UILabel_SettingSize_FixesTheBoxAndKeepsItAcrossRenders()
+    {
+        var renderer = MakeRenderer(new Vector2(40f, 16f));
+        var label = MakeBoxLabel();
+
+        label.Render(renderer);
+
+        label.AutoSize.Should().BeFalse();
+        label.Size.Should().Be(new Vector2(200f, 50f));
+    }
+
+    [Fact]
+    public void UILabel_AutoSizeSetBackToTrue_SizesFromTextAgain()
+    {
+        var renderer = MakeRenderer(new Vector2(40f, 16f));
+        var label = MakeBoxLabel();
+        label.AutoSize = true;
+
+        label.Render(renderer);
+
+        label.Size.Should().Be(new Vector2(40f, 16f));
+    }
+
+    [Fact]
+    public void UILabel_AutoSizeSetToFalse_KeepsTheCurrentSizeAsTheBox()
+    {
+        var renderer = MakeRenderer(new Vector2(40f, 16f));
+        var label = new UILabel("Hi");
+        label.Render(renderer);
+
+        label.AutoSize = false;
+        label.Render(MakeRenderer(new Vector2(90f, 16f)));
+
+        label.Size.Should().Be(new Vector2(40f, 16f));
+    }
+
+    [Fact]
+    public void UILabel_Render_FixedBox_ContainsUsesTheBox()
+    {
+        var label = MakeBoxLabel();
+
+        label.Contains(new Vector2(290f, 140f)).Should().BeTrue();
+        label.Contains(new Vector2(310f, 140f)).Should().BeFalse();
+    }
+
+    [Fact]
+    public void UILabel_Render_CenteredBoth_UsesBoxWidthForLinesAndCentresOnCapHeight()
+    {
+        var renderer = MakeMetricsRenderer(new Vector2(40f, 24f));
+        var label = MakeBoxLabel();
+        label.TextAlignment = TextAlignment.Center;
+        label.VerticalAlignment = VerticalAlignment.Middle;
+
+        label.Render(renderer);
+
+        var draw = SingleTextDraw(renderer, "Hi");
+        draw.X.Should().Be(100f);
+        draw.Options.HorizontalAlign.Should().Be(TextAlignment.Center);
+        draw.Options.MaxWidth.Should().Be(200f);
+        // centerY = 125; top = 125 - ascent 20 + cap 14 / 2 = 112
+        draw.Y.Should().BeApproximately(112f, 0.5f);
+    }
+
+    [Fact]
+    public void UILabel_Render_MiddleWithCapHeightOff_CentresLineBox()
+    {
+        var renderer = MakeMetricsRenderer(new Vector2(40f, 24f));
+        var label = MakeBoxLabel();
+        label.VerticalAlignment = VerticalAlignment.Middle;
+        label.CenterOnCapHeight = false;
+
+        label.Render(renderer);
+
+        SingleTextDraw(renderer, "Hi").Y.Should().BeApproximately(113f, 0.5f);
+    }
+
+    [Fact]
+    public void UILabel_Render_MiddleWithMultilineText_CentresLineBox()
+    {
+        var renderer = MakeMetricsRenderer(new Vector2(40f, 48f));
+        var label = MakeBoxLabel("A\nB");
+        label.VerticalAlignment = VerticalAlignment.Middle;
+
+        label.Render(renderer);
+
+        // top = 125 - 48 / 2 = 101
+        SingleTextDraw(renderer, "A\nB").Y.Should().BeApproximately(101f, 0.5f);
+    }
+
+    [Fact]
+    public void UILabel_Render_MiddleWithRendererWithoutMetrics_CentresLineBox()
+    {
+        var renderer = MakeRenderer(new Vector2(40f, 16f));
+        var label = MakeBoxLabel();
+        label.VerticalAlignment = VerticalAlignment.Middle;
+
+        label.Render(renderer);
+
+        SingleTextDraw(renderer, "Hi").Y.Should().BeApproximately(117f, 0.5f);
+    }
+
+    [Fact]
+    public void UILabel_Render_BottomAligned_PlacesTextAtTheBottomEdge()
+    {
+        var renderer = MakeMetricsRenderer(new Vector2(40f, 24f));
+        var label = MakeBoxLabel();
+        label.VerticalAlignment = VerticalAlignment.Bottom;
+
+        label.Render(renderer);
+
+        // top = 100 + 50 - 24 = 126
+        SingleTextDraw(renderer, "Hi").Y.Should().BeApproximately(126f, 0.5f);
+    }
+
+    [Fact]
+    public void UILabel_Render_TopAligned_PlacesTextAtTheTopEdge()
+    {
+        var renderer = MakeMetricsRenderer(new Vector2(40f, 24f));
+        var label = MakeBoxLabel();
+
+        label.Render(renderer);
+
+        SingleTextDraw(renderer, "Hi").Y.Should().BeApproximately(100f, 0.5f);
+    }
+
+    [Theory]
+    [InlineData(TextAlignment.Left, 100f)]
+    [InlineData(TextAlignment.Center, 150f)]
+    [InlineData(TextAlignment.Right, 200f)]
+    public void UILabel_Render_MaxWidthNarrowerThanBox_PlacesTheTextBlockInTheBox(TextAlignment alignment, float expectedX)
+    {
+        var renderer = MakeMetricsRenderer(new Vector2(40f, 24f));
+        var label = MakeBoxLabel();
+        label.MaxWidth = 100f;
+        label.TextAlignment = alignment;
+
+        label.Render(renderer);
+
+        var draw = SingleTextDraw(renderer, "Hi");
+        draw.X.Should().Be(expectedX);
+        draw.Options.MaxWidth.Should().Be(100f);
+        draw.Options.HorizontalAlign.Should().Be(alignment);
+    }
+
+    [Fact]
+    public void UILabel_Render_MaxWidthWiderThanBox_WrapsAtTheBox()
+    {
+        var renderer = MakeMetricsRenderer(new Vector2(40f, 24f));
+        var label = MakeBoxLabel();
+        label.MaxWidth = 500f;
+
+        label.Render(renderer);
+
+        SingleTextDraw(renderer, "Hi").Options.MaxWidth.Should().Be(200f);
+    }
+
+    [Fact]
+    public void UILabel_Render_ZeroWidthBox_CentresOnTheMeasuredText()
+    {
+        var renderer = MakeMetricsRenderer(new Vector2(40f, 24f));
+        var label = new UILabel("Hi", new Vector2(100f, 100f))
+        {
+            Size = new Vector2(0f, 50f),
+            TextAlignment = TextAlignment.Center
+        };
+
+        label.Render(renderer);
+
+        var draw = SingleTextDraw(renderer, "Hi");
+        draw.Options.MaxWidth.Should().BeNull();
+        draw.X.Should().Be(80f);
+    }
+
+    [Fact]
+    public void UILabel_Render_FixedBox_ForwardsOutlineAndShadow()
+    {
+        var renderer = MakeMetricsRenderer(new Vector2(40f, 24f));
+        var label = MakeBoxLabel();
+        label.OutlineThickness = 2f;
+        label.ShadowOffset = new Vector2(1f, 1f);
+
+        label.Render(renderer);
+
+        var options = SingleTextDraw(renderer, "Hi").Options;
+        options.OutlineThickness.Should().Be(2f);
+        options.ShadowOffset.Should().Be(new Vector2(1f, 1f));
+    }
+
+    #endregion
+
+    #region UIButton — rest offset, icon flip and forced press
+
+    private static UIButton MakeOffsetButton(ITexture? icon = null) =>
+        new("OK", new Vector2(100f, 100f), new Vector2(200f, 50f)) { Icon = icon };
+
+    private static ITexture MakeIcon()
+    {
+        var icon = Substitute.For<ITexture>();
+        icon.Width.Returns(16);
+        icon.Height.Returns(16);
+        return icon;
+    }
+
+    [Fact]
+    public void UIButton_Render_NormalContentOffset_MovesIdleTextAndIcon()
+    {
+        var icon = MakeIcon();
+        var baselineRenderer = MakeMetricsRenderer();
+        var offsetRenderer = MakeMetricsRenderer();
+        var baseline = MakeOffsetButton(icon);
+        var offset = MakeOffsetButton(icon);
+        offset.NormalContentOffset = new Vector2(3f, -2f);
+
+        baseline.Render(baselineRenderer);
+        offset.Render(offsetRenderer);
+
+        var basePosition = (Vector2)SingleTextureDraw(baselineRenderer)[1]!;
+        var movedPosition = (Vector2)SingleTextureDraw(offsetRenderer)[1]!;
+        movedPosition.X.Should().BeApproximately(basePosition.X + 3f, 0.01f);
+        movedPosition.Y.Should().BeApproximately(basePosition.Y - 2f, 0.01f);
+        SingleTextDraw(offsetRenderer, "OK").Y.Should().BeApproximately(SingleTextDraw(baselineRenderer, "OK").Y - 2f, 0.01f);
+    }
+
+    [Fact]
+    public void UIButton_Render_Pressed_UsesPressedOffsetInsteadOfNormalOffset()
+    {
+        var idleRenderer = MakeMetricsRenderer();
+        var pressedRenderer = MakeMetricsRenderer();
+        var idle = MakeOffsetButton();
+        var pressed = MakeOffsetButton();
+        foreach (var button in new[] { idle, pressed })
+        {
+            button.NormalContentOffset = new Vector2(0f, -2f);
+            button.PressedContentOffset = new Vector2(0f, 1f);
+        }
+
+        pressed.SetPressed(true);
+        idle.Render(idleRenderer);
+        pressed.Render(pressedRenderer);
+
+        // centred top is 112, so the idle text sits at 110 and the pressed text at 113
+        SingleTextDraw(idleRenderer, "OK").Y.Should().BeApproximately(110f, 0.5f);
+        SingleTextDraw(pressedRenderer, "OK").Y.Should().BeApproximately(113f, 0.5f);
+    }
+
+    [Fact]
+    public void UIButton_Render_Disabled_UsesNormalOffsetEvenWhenForcedPressed()
+    {
+        var renderer = MakeMetricsRenderer();
+        var button = MakeOffsetButton();
+        button.NormalContentOffset = new Vector2(0f, -2f);
+        button.PressedContentOffset = new Vector2(0f, 5f);
+        button.ForcePressed = true;
+        button.Enabled = false;
+
+        button.Render(renderer);
+
+        SingleTextDraw(renderer, "OK").Y.Should().BeApproximately(110f, 0.5f);
+    }
+
+    [Theory]
+    [InlineData(SpriteFlip.None)]
+    [InlineData(SpriteFlip.Horizontal)]
+    [InlineData(SpriteFlip.Vertical)]
+    [InlineData(SpriteFlip.Both)]
+    public void UIButton_Render_IconFlip_IsPassedToTheRenderer(SpriteFlip flip)
+    {
+        var renderer = MakeMetricsRenderer();
+        var button = MakeOffsetButton(MakeIcon());
+        button.IconFlip = flip;
+
+        button.Render(renderer);
+
+        ((SpriteFlip)SingleTextureDraw(renderer)[7]!).Should().Be(flip);
+    }
+
+    [Fact]
+    public void UIButton_Render_ForcePressed_DrawsPressedColour()
+    {
+        var renderer = MakeMetricsRenderer();
+        var pressedColour = new Color(1, 2, 3);
+        var button = MakeOffsetButton();
+        button.NormalColor = new Color(200, 0, 0);
+        button.PressedColor = pressedColour;
+        button.ForcePressed = true;
+
+        button.Render(renderer);
+
+        renderer.Received(1).DrawRectangleFilled(100f, 100f, 200f, 50f, pressedColour);
+    }
+
+    [Fact]
+    public void UIButton_Render_ForcePressed_SurvivesTheCanvasClearingMousePress()
+    {
+        var renderer = MakeMetricsRenderer();
+        var pressedColour = new Color(1, 2, 3);
+        var button = MakeOffsetButton();
+        button.PressedColor = pressedColour;
+        button.ForcePressed = true;
+
+        button.SetPressed(false);
+        button.Render(renderer);
+
+        renderer.Received(1).DrawRectangleFilled(100f, 100f, 200f, 50f, pressedColour);
+    }
+
+    [Fact]
+    public void UIButton_Render_ForcePressed_AppliesPressedContentOffset()
+    {
+        var baselineRenderer = MakeMetricsRenderer();
+        var forcedRenderer = MakeMetricsRenderer();
+        var baseline = MakeOffsetButton();
+        var forced = MakeOffsetButton();
+        forced.PressedContentOffset = new Vector2(0f, 3f);
+        forced.ForcePressed = true;
+
+        baseline.Render(baselineRenderer);
+        forced.Render(forcedRenderer);
+
+        SingleTextDraw(forcedRenderer, "OK").Y.Should().BeApproximately(SingleTextDraw(baselineRenderer, "OK").Y + 3f, 0.01f);
+    }
+
+    [Fact]
+    public void UIButton_Render_ForcePressedCleared_ReturnsToIdle()
+    {
+        var renderer = MakeMetricsRenderer();
+        var normalColour = new Color(9, 9, 9);
+        var button = MakeOffsetButton();
+        button.NormalColor = normalColour;
+        button.ForcePressed = true;
+        button.ForcePressed = false;
+
+        button.Render(renderer);
+
+        renderer.Received(1).DrawRectangleFilled(100f, 100f, 200f, 50f, normalColour);
+    }
+
+    [Fact]
+    public void UIButton_Render_ForcePressedWhileDisabled_DrawsDisabledColour()
+    {
+        var renderer = MakeMetricsRenderer();
+        var disabledColour = new Color(5, 5, 5);
+        var button = MakeOffsetButton();
+        button.DisabledColor = disabledColour;
+        button.ForcePressed = true;
+        button.Enabled = false;
+
+        button.Render(renderer);
+
+        renderer.Received(1).DrawRectangleFilled(100f, 100f, 200f, 50f, disabledColour);
+    }
+
+    [Fact]
+    public void UIButton_ForcePressed_DoesNotRaiseOnClick()
+    {
+        var clicks = 0;
+        var button = MakeOffsetButton();
+        button.OnClick += () => clicks++;
+
+        button.ForcePressed = true;
+        button.Render(MakeMetricsRenderer());
+
+        clicks.Should().Be(0);
+    }
+
+    #endregion
+
     #region UIButton — TextAlignment
 
     [Fact]

@@ -22,7 +22,29 @@ public interface ISaveData
     /// </summary>
     /// <exception cref="ArgumentException">If <paramref name="key"/> is not a valid key.</exception>
     /// <exception cref="IOException">If the value could not be written.</exception>
+    /// <exception cref="UnauthorizedAccessException">If the save location is not writable.</exception>
     void Save<T>(string key, T value);
+
+    /// <summary>
+    /// Saves <paramref name="value"/> under <paramref name="key"/> like <see cref="Save{T}"/>, but reports a
+    /// disk failure (a full disk, a read-only folder, a locked file) by returning false instead of throwing,
+    /// so a failed save does not crash the game.
+    /// </summary>
+    /// <returns>True when the value was saved; false when it could not be written.</returns>
+    /// <exception cref="ArgumentException">If <paramref name="key"/> is not a valid key. That is a bug in the
+    /// calling code, so it is not swallowed.</exception>
+    bool TrySave<T>(string key, T value)
+    {
+        try
+        {
+            Save(key, value);
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
 
     /// <summary>
     /// Loads the value saved under <paramref name="key"/>.

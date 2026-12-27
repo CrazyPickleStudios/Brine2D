@@ -5,6 +5,32 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [2.0.0-rc.3] - 2026
+
+### Added
+
+- **`UILabel` alignment.** `TextAlignment` (left, centre, right) and `VerticalAlignment` (top, middle,
+  bottom) align the text inside the label's box, so a centred label no longer needs hand-measured
+  positions. Vertical centring uses the capitals, like `UIButton`; set `CenterOnCapHeight = false` for the
+  line box. Alignment applies once the label has a fixed size: setting `Size` makes it the box, and text
+  wraps at `MaxWidth`, or at the box width when `MaxWidth` is 0. A label whose `Size` is never set still
+  sizes itself to its text and draws at its position, exactly as before. `AutoSize` reports which mode the
+  label is in and switches back.
+- **`UIButton.NormalContentOffset`.** Moves the text and icon while the button is idle, hovered or
+  disabled, for button art with a raised bottom edge that makes centred text sit low. It pairs with
+  `PressedContentOffset`, which replaces it while the button is pressed.
+- **`UIButton.IconFlip`.** Mirrors the icon horizontally, vertically or both, so one arrow image serves
+  both directions.
+- **`UIButton.ForcePressed`.** Draws the button pressed (texture, colour and content offset) from game
+  code, so a keyboard or gamepad press can look like a click. It does not raise `OnClick`, mouse input
+  does not clear it, and it has no effect on a disabled button.
+- **`ISaveData.TrySave`.** Saves like `Save` but returns `false` instead of throwing when the disk write
+  fails (full disk, read-only folder, locked file), so a failed save cannot crash the game. An invalid key
+  still throws. It is a default interface method, so existing `ISaveData` implementations keep compiling.
+  `JsonSaveData` logs a warning on failure.
+
+---
+
 ## [2.0.0-rc.2] - 2026
 
 ### Added

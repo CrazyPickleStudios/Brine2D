@@ -1470,17 +1470,17 @@ var (wx, wy) = tilemap.TileToWorld(tx, ty, layer);
 - Atlas sprites: `SpriteComponent.SetRegion(atlas, "name")`
 
 ### Developer Experience
-- `ISaveData`: JSON save files in the per-user data folder, written atomically, with defaults for missing or corrupt files
+- `ISaveData`: JSON save files in the per-user data folder, written atomically, with defaults for missing or corrupt files, and `TrySave` for saving without a try/catch
 - ASP.NET Core DI container
 - `Microsoft.Extensions.Logging` structured logging
 - Engine options validated at `Build()` via `DataAnnotations`; bad config fails fast with a clear error
 - Unified asset loader: one service, all types, thread-safe cache
-- `AssetManifest`: typed asset declarations with parallel preloading and progress (pair it with `Brine2D.Build` constants so a wrong path fails the build)
+- `AssetManifest`: typed asset declarations with parallel preloading and progress
 - Startup-time dependency validation for registered scenes
 - Fallback scenes for graceful error recovery on load failures
 - `EntitySerializer`: reflection-based world/entity snapshot persistence, zero setup
 - `AotEntitySerializer` + `ComponentTypeRegistry`: AOT/trimming-friendly persistence with opt-in source-generated component registration
-- `Brine2D.Build`: optional NuGet package that generates compile-time asset path constants (images, audio, fonts, Tiled maps, shaders) from your asset folders; the constants also work as texture-atlas region keys
+- `Brine2D.Build`: optional NuGet package, not needed by any sample, that generates compile-time asset path constants (images, audio, fonts, Tiled maps, shaders) from your asset folders so a mistyped path fails the build; the constants also work as texture-atlas region keys
 
 ---
 

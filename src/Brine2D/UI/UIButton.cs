@@ -126,10 +126,29 @@ public class UIButton : IUIComponent, IAnchoredUIComponent
     public float IconSpacing { get; set; } = 8f;
 
     /// <summary>
+    /// Flips the icon horizontally and/or vertically, so one arrow image serves both directions.
+    /// </summary>
+    public SpriteFlip IconFlip { get; set; }
+
+    /// <summary>
+    /// Offset applied to the text and icon while the button is not pressed (idle, hovered or disabled), for
+    /// button art whose face sits above or below the centre of the texture. Defaults to no offset.
+    /// </summary>
+    public Vector2 NormalContentOffset { get; set; }
+
+    /// <summary>
     /// Offset applied to the text and icon while the button is pressed, so content follows a pressed
-    /// texture that sits lower. Defaults to no movement.
+    /// texture that sits lower. It replaces <see cref="NormalContentOffset"/> rather than adding to it.
+    /// Defaults to no offset.
     /// </summary>
     public Vector2 PressedContentOffset { get; set; }
+
+    /// <summary>
+    /// Draws the button as pressed (texture, colour and content offset) whatever the mouse is doing, so
+    /// game code can show a keyboard or gamepad press. It does not raise <see cref="OnClick"/> and has no
+    /// effect while the button is disabled.
+    /// </summary>
+    public bool ForcePressed { get; set; }
 
     /// <summary>
     /// Event fired when button is clicked.
@@ -230,13 +249,15 @@ public class UIButton : IUIComponent, IAnchoredUIComponent
     {
         if (!Visible) return;
 
+        bool pressed = IsVisuallyPressed;
+
         var currentColor = !Enabled ? DisabledColor :
-                          _isPressed ? PressedColor :
+                          pressed ? PressedColor :
                           _isHovered ? HoverColor :
                           NormalColor;
 
         var activeTexture = !Enabled ? (DisabledTexture ?? NormalTexture) :
-                            _isPressed ? (PressedTexture ?? NormalTexture) :
+                            pressed ? (PressedTexture ?? NormalTexture) :
                             _isHovered ? (HoverTexture ?? NormalTexture) :
                             NormalTexture;
 
@@ -267,7 +288,7 @@ public class UIButton : IUIComponent, IAnchoredUIComponent
         if (!hasText && !hasIcon)
             return;
 
-        var offset = _isPressed ? PressedContentOffset : Vector2.Zero;
+        var offset = IsVisuallyPressed ? PressedContentOffset : NormalContentOffset;
         float centerY = Position.Y + Size.Y / 2f + offset.Y;
 
         var textColor = Enabled ? TextColor : new Color(100, 100, 100);
@@ -302,21 +323,12 @@ public class UIButton : IUIComponent, IAnchoredUIComponent
 
         if (hasText)
         {
-            float textY = MathF.Round(ResolveTextTop(renderer, options, textSize, centerY));
+            float textY = MathF.Round(UITextLayout.CenteredTop(renderer, options, Text, textSize, centerY, CenterOnCapHeight));
             renderer.DrawText(Text, MathF.Round(contentX), textY, options);
         }
     }
 
-    private float ResolveTextTop(IRenderer renderer, TextRenderOptions options, Vector2 textSize, float centerY)
-    {
-        if (CenterOnCapHeight && !Text.Contains('\n') && renderer.GetTextMetrics(options) is { } metrics &&
-            metrics.CapCenteredTop(centerY) is { } top)
-        {
-            return top;
-        }
-
-        return centerY - textSize.Y / 2f;
-    }
+    private bool IsVisuallyPressed => Enabled && (_isPressed || ForcePressed);
 
     private Vector2 ResolveIconSize()
     {
@@ -341,7 +353,8 @@ public class UIButton : IUIComponent, IAnchoredUIComponent
             Vector2.Zero,
             0f,
             new Vector2(size.X / source.Width, size.Y / source.Height),
-            Enabled ? IconTint : new Color(100, 100, 100));
+            Enabled ? IconTint : new Color(100, 100, 100),
+            IconFlip);
     }
 
     public bool Contains(Vector2 screenPosition)

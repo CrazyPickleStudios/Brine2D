@@ -256,7 +256,7 @@ public static partial class Assets
 
 ## Without This Package
 
-`Brine2D.Build` is entirely optional. You can write manifests by hand with full compile-time safety; the generated constants are just a convenience for larger projects:
+`Brine2D.Build` is entirely optional, and most projects don't need it. Manifests with plain string paths work exactly the same; the only thing the generated constants add is that a mistyped path fails the build instead of failing when the asset loads:
 
 ~~~csharp
 // Works identically, no package required

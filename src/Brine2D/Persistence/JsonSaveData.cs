@@ -60,6 +60,20 @@ public sealed class JsonSaveData : ISaveData
         }
     }
 
+    public bool TrySave<T>(string key, T value)
+    {
+        try
+        {
+            Save(key, value);
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _logger?.LogWarning(ex, "Could not write save data '{Key}' to {Directory}", key, _directory);
+            return false;
+        }
+    }
+
     public bool TryLoad<T>(string key, [NotNullWhen(true)] out T? value)
     {
         var path = GetPath(key);

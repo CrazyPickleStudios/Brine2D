@@ -12,7 +12,31 @@ public class UILabel : IUIComponent, IAnchoredUIComponent
 {
     public UITooltip? Tooltip { get; set; }
     public Vector2 Position { get; set; }
-    public Vector2 Size { get; set; }
+
+    /// <summary>
+    /// Size of the label. Until a size is set the label sizes itself to its text on every render. Setting
+    /// a size makes it the box that <see cref="TextAlignment"/> and <see cref="VerticalAlignment"/> align
+    /// the text within, and turns <see cref="AutoSize"/> off.
+    /// </summary>
+    public Vector2 Size
+    {
+        get => _size;
+        set
+        {
+            _size = value;
+            _hasFixedSize = true;
+        }
+    }
+
+    /// <summary>
+    /// True while the label sizes itself to its text. Set to false to keep the current <see cref="Size"/> as
+    /// a fixed box, or to true to go back to sizing from the text.
+    /// </summary>
+    public bool AutoSize
+    {
+        get => !_hasFixedSize;
+        set => _hasFixedSize = !value;
+    }
     public bool Visible { get; set; } = true;
     public bool Enabled { get; set; } = true;
     public int TabIndex { get; set; } = int.MaxValue;
@@ -41,9 +65,30 @@ public class UILabel : IUIComponent, IAnchoredUIComponent
     public IFont? Font { get; set; }
 
     /// <summary>
-    /// Maximum pixel width before text wraps. 0 = no wrapping.
+    /// Maximum pixel width before text wraps. 0 = no wrapping, except in a fixed-size label, where text
+    /// wraps at the width of the box.
     /// </summary>
     public float MaxWidth { get; set; } = 0f;
+
+    /// <summary>
+    /// Horizontal alignment of the text within the box. Only applies when the label has a fixed
+    /// <see cref="Size"/>. Defaults to <see cref="Rendering.Text.TextAlignment.Left"/>.
+    /// </summary>
+    public TextAlignment TextAlignment { get; set; } = TextAlignment.Left;
+
+    /// <summary>
+    /// Vertical alignment of the text within the box. Only applies when the label has a fixed
+    /// <see cref="Size"/>. Defaults to <see cref="Rendering.Text.VerticalAlignment.Top"/>.
+    /// </summary>
+    public VerticalAlignment VerticalAlignment { get; set; } = VerticalAlignment.Top;
+
+    /// <summary>
+    /// Centres single-line text on its capital letters instead of the full line box when
+    /// <see cref="VerticalAlignment"/> is <see cref="Rendering.Text.VerticalAlignment.Middle"/>. Fonts whose
+    /// ascent and descent are uneven sit too high or low when the line box is centred. Text that spans
+    /// several lines, or a font that reports no capital height, uses the line box.
+    /// </summary>
+    public bool CenterOnCapHeight { get; set; } = true;
 
     /// <summary>
     /// Outline thickness in pixels. 0 disables the outline.
@@ -70,6 +115,9 @@ public class UILabel : IUIComponent, IAnchoredUIComponent
     /// </summary>
     public event Action? OnClick;
 
+    private Vector2 _size;
+    private bool _hasFixedSize;
+
     /// <summary>
     /// Creates a label at <paramref name="position"/> with the given <paramref name="text"/>.
     /// </summary>
@@ -82,7 +130,7 @@ public class UILabel : IUIComponent, IAnchoredUIComponent
     {
         Text = text;
         Position = position;
-        Size = new Vector2(text.Length * 8, 16);
+        _size = new Vector2(text.Length * 8, 16);
     }
 
     public void Update(float deltaTime)
@@ -93,19 +141,56 @@ public class UILabel : IUIComponent, IAnchoredUIComponent
     {
         if (!Visible || string.IsNullOrEmpty(Text)) return;
 
-        var options = new TextRenderOptions
+        if (_hasFixedSize)
+        {
+            RenderInBox(renderer);
+            return;
+        }
+
+        var options = CreateOptions(MaxWidth > 0f ? MaxWidth : null, TextAlignment.Left);
+        _size = renderer.MeasureText(Text, options);
+        renderer.DrawText(Text, Position.X, Position.Y, options);
+    }
+
+    private void RenderInBox(IRenderer renderer)
+    {
+        float blockWidth = MaxWidth > 0f ? MathF.Min(MaxWidth, _size.X) : _size.X;
+        var options = CreateOptions(blockWidth > 0f ? blockWidth : null, TextAlignment);
+        var textSize = renderer.MeasureText(Text, options);
+
+        if (blockWidth <= 0f)
+            blockWidth = textSize.X;
+
+        float x = Position.X + TextAlignment switch
+        {
+            TextAlignment.Center => (_size.X - blockWidth) / 2f,
+            TextAlignment.Right => _size.X - blockWidth,
+            _ => 0f
+        };
+
+        float y = VerticalAlignment switch
+        {
+            VerticalAlignment.Middle => UITextLayout.CenteredTop(renderer, options, Text, textSize, Position.Y + _size.Y / 2f, CenterOnCapHeight),
+            VerticalAlignment.Bottom => Position.Y + _size.Y - textSize.Y,
+            _ => Position.Y
+        };
+
+        renderer.DrawText(Text, MathF.Round(x), MathF.Round(y), options);
+    }
+
+    private TextRenderOptions CreateOptions(float? maxWidth, TextAlignment horizontalAlign)
+    {
+        return new TextRenderOptions
         {
             Color = Color,
             Font = Font,
-            MaxWidth = MaxWidth > 0f ? MaxWidth : (float?)null,
+            MaxWidth = maxWidth,
+            HorizontalAlign = horizontalAlign,
             OutlineThickness = OutlineThickness,
             OutlineColor = OutlineColor,
             ShadowOffset = ShadowOffset,
             ShadowColor = ShadowColor
         };
-
-        Size = renderer.MeasureText(Text, options);
-        renderer.DrawText(Text, Position.X, Position.Y, options);
     }
 
     public bool Contains(Vector2 screenPosition)
