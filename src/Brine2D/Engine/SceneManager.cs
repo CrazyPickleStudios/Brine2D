@@ -3,12 +3,14 @@ using System.Diagnostics;
 using Brine2D.Core;
 using Brine2D.ECS;
 using Brine2D.Hosting;
+using Brine2D.Input;
 using Brine2D.Rendering;
 using Brine2D.Systems.Animation;
 using Brine2D.Systems.Audio;
 using Brine2D.Systems.Physics;
 using Brine2D.Systems.Rendering;
 using Brine2D.Threading;
+using Brine2D.UI;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
@@ -58,6 +60,9 @@ internal sealed class SceneManager : ISceneManager, ISceneLoop, IAsyncDisposable
     private LoadingScene? _activeLoadingScreen;
     private ISceneTransition? _activeTransition;
     private IServiceScope? _currentSceneScope;
+    private readonly bool _autoWireCanvas;
+    private UICanvas? _sceneCanvas;
+    private InputLayerManager? _canvasLayerManager;
 
     // Read and written exclusively on the main thread: set in BeginFrame() and
     // ProcessDeferredTransitions(), read in LoadSceneCore overloads.
@@ -120,6 +125,9 @@ internal sealed class SceneManager : ISceneManager, ISceneLoop, IAsyncDisposable
         ArgumentNullException.ThrowIfNull(options);
         _loadingScreenMinimumDisplayMs = options.LoadingScreenMinimumDisplayMs;
         _shutdownTimeout = options.ShutdownTimeout;
+#pragma warning disable CS0618
+        _autoWireCanvas = options.AutoWireUICanvas;
+#pragma warning restore CS0618
     }
 
     public Scene? CurrentScene
@@ -168,6 +176,7 @@ internal sealed class SceneManager : ISceneManager, ISceneLoop, IAsyncDisposable
             catch (Exception ex) { _logger.LogError(ex, "Error unloading scene {SceneName} during dispose", scene.GetType().Name); }
         }
 
+        UnbindSceneCanvas();
         _currentSceneScope?.Dispose();
         _disposeCts.Dispose();
     }
@@ -295,8 +304,47 @@ internal sealed class SceneManager : ISceneManager, ISceneLoop, IAsyncDisposable
         if (currentScene == null)
             return;
 
+        ProcessCanvasInput();
         currentScene.OnUpdate(gameTime);
+        _sceneCanvas?.Update((float)gameTime.DeltaTime);
         currentScene.World.Update(gameTime);
+    }
+
+    private void ProcessCanvasInput()
+    {
+        // With an input layer manager the canvas is a registered layer, so it receives input in priority order.
+        if (_sceneCanvas == null || _canvasLayerManager != null)
+            return;
+
+        var input = _services.InputContext;
+        _sceneCanvas.ProcessKeyboardInput(input, false);
+        _sceneCanvas.ProcessMouseInput(input, false);
+        _sceneCanvas.ProcessGamepadInput(input, false);
+    }
+
+    private void BindSceneCanvas(IServiceScope scope)
+    {
+        UnbindSceneCanvas();
+
+        if (!_autoWireCanvas)
+            return;
+
+        var canvas = scope.ServiceProvider.GetService<UICanvas>();
+        if (canvas == null)
+            return;
+
+        _sceneCanvas = canvas;
+        _canvasLayerManager = scope.ServiceProvider.GetService<InputLayerManager>();
+        _canvasLayerManager?.RegisterLayer(canvas);
+    }
+
+    private void UnbindSceneCanvas()
+    {
+        if (_sceneCanvas != null)
+            _canvasLayerManager?.UnregisterLayer(_sceneCanvas);
+
+        _sceneCanvas = null;
+        _canvasLayerManager = null;
     }
 
     public void Render(GameTime gameTime)
@@ -333,7 +381,7 @@ internal sealed class SceneManager : ISceneManager, ISceneLoop, IAsyncDisposable
     /// UI phase: runs after the scaled frame has been presented, so UI is rasterized at the native
     /// window resolution. The camera is cleared so UI is drawn in screen space.
     /// </summary>
-    private static void RenderUI(IRenderer renderer, SceneBase? scene, GameTime gameTime)
+    private void RenderUI(IRenderer renderer, SceneBase? scene, GameTime gameTime)
     {
         if (scene == null)
             return;
@@ -344,6 +392,9 @@ internal sealed class SceneManager : ISceneManager, ISceneLoop, IAsyncDisposable
         renderer.Camera = null;
         try
         {
+            if (ReferenceEquals(scene, _currentScene))
+                _sceneCanvas?.Render(renderer);
+
             scene.OnRenderUI(gameTime);
         }
         finally
@@ -610,6 +661,7 @@ internal sealed class SceneManager : ISceneManager, ISceneLoop, IAsyncDisposable
 
             previousScene = CurrentScene;
             CurrentScene = null;
+            UnbindSceneCanvas();
 
             // Resolve the loading screen from its type here, inside the try block, so any
             // DI or activation failure is caught and reported via SceneLoadFailed rather than
@@ -675,6 +727,7 @@ internal sealed class SceneManager : ISceneManager, ISceneLoop, IAsyncDisposable
             {
                 RegisterCameraForScene(scope);
                 CurrentScene = newScene;
+                BindSceneCanvas(scope);
                 try
                 {
                     newScene!.OnEnter();
@@ -726,6 +779,7 @@ internal sealed class SceneManager : ISceneManager, ISceneLoop, IAsyncDisposable
                 _activeLoadingScreen = null;
                 _activeTransition = null;
                 CurrentScene = null;
+                UnbindSceneCanvas();
             }, CancellationToken.None);
 
             _currentSceneScope?.Dispose();

@@ -210,6 +210,36 @@ public class EntityWorldFixedUpdateTests : TestBase
         Assert.Equal(expectedTotal, system.LastTotal);
     }
 
+    [Fact]
+    public void FixedUpdate_WhenPaused_SkipsSystemsAndBehaviorsExceptOptIns()
+    {
+        var world = CreateTestWorld();
+        var log = new List<string>();
+        world.AddSystem<EarlyFixedSystem>();
+        world.AddSystem<PausedRunningFixedSystem>();
+        world.Flush();
+        world.GetFixedUpdateSystem<EarlyFixedSystem>()!.Log = log;
+        world.GetFixedUpdateSystem<PausedRunningFixedSystem>()!.Log = log;
+        var entity = world.CreateEntity("Test");
+        entity.AddBehavior<FixedUpdateTestBehavior>();
+        world.Flush();
+        entity.GetBehavior<FixedUpdateTestBehavior>()!.Log = log;
+
+        world.IsPaused = true;
+        world.FixedUpdate(new GameTime(TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1.0 / 60)));
+
+        Assert.Equal(["PausedFixed"], log);
+    }
+
+    private class PausedRunningFixedSystem : IFixedUpdateSystem
+    {
+        public bool IsEnabled { get; set; } = true;
+        public bool RunsWhenPaused => true;
+        public List<string>? Log { get; set; }
+
+        public void FixedUpdate(IEntityWorld world, GameTime fixedTime) => Log?.Add("PausedFixed");
+    }
+
     private class EarlyFixedSystem : IFixedUpdateSystem
     {
         public bool IsEnabled { get; set; } = true;

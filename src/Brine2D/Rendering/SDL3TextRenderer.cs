@@ -175,6 +175,13 @@ internal sealed class SDL3TextRenderer : ITextMeasurer, IDisposable
 
     public float GetAscent(in TextRun run) => GetStack(run)?.Ascent ?? 0f;
 
+    public TextMetrics? GetTextMetrics(TextRenderOptions options)
+    {
+        var run = new TextRun { Text = string.Empty, FontSize = options.FontSize, Font = options.Font };
+        var stack = GetStack(run);
+        return stack == null ? null : new TextMetrics(stack.Ascent, stack.CapHeight, stack.Height);
+    }
+
     public Vector2 MeasureText(string text, float? fontSize = null, float lineSpacing = 1.2f)
     {
         if (string.IsNullOrEmpty(text) || _defaultFont == null)

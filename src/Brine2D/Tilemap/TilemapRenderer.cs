@@ -9,21 +9,88 @@ public class TilemapRenderer : IDisposable
 {
     private bool _disposed;
     private readonly Dictionary<string, ITexture> _tilesetTextures = new();
+    private readonly Dictionary<string, int> _tilesetExtrude = new();
+    private readonly Dictionary<string, (ITexture Texture, Rectangle Source)> _tileImages = new();
+    private readonly HashSet<ITexture> _tileImageTextures = new();
     private readonly SpriteBatcher _batcher = new();
+
+    /// <summary>
+    /// Pixels of edge colour repeated around every tile when a tileset is loaded, which stops
+    /// neighbouring tiles bleeding into each other at fractional camera positions or zoom levels.
+    /// Set to 0 to use the tileset image as authored. Applies to tilesets loaded after the change,
+    /// and only when the texture loader implements <see cref="ITilesetTextureLoader"/>.
+    /// Defaults to 1.
+    /// </summary>
+    public int TilesetExtrude { get; set; } = 1;
 
     public async Task LoadTilesetAsync(Tilemap.Tilemap tilemap, ITextureLoader textureLoader, CancellationToken cancellationToken = default)
     {
         foreach (var tileset in tilemap.Tilesets)
         {
+            if (tileset.IsImageCollection)
+            {
+                await LoadTileImagesAsync(tileset, textureLoader, cancellationToken);
+                continue;
+            }
+
             if (string.IsNullOrEmpty(tileset.ImagePath) || _tilesetTextures.ContainsKey(tileset.ImagePath))
                 continue;
 
-            var texture = await textureLoader.LoadTextureAsync(
-                tileset.ImagePath,
+            ITexture texture;
+            var extrude = 0;
+
+            if (TilesetExtrude > 0 && tileset.Columns > 0 && textureLoader is ITilesetTextureLoader paddingLoader)
+            {
+                extrude = TilesetExtrude;
+                var sheet = new TilesetSheet(
+                    tileset.TileWidth, tileset.TileHeight, tileset.Columns, tileset.Rows, tileset.Margin, tileset.Spacing);
+                texture = await paddingLoader.LoadTilesetTextureAsync(
+                    tileset.ImagePath, sheet, extrude, TextureScaleMode.Nearest, cancellationToken);
+            }
+            else
+            {
+                texture = await textureLoader.LoadTextureAsync(
+                    tileset.ImagePath,
+                    TextureScaleMode.Nearest,
+                    cancellationToken);
+            }
+
+            _tilesetExtrude[tileset.ImagePath] = extrude;
+            _tilesetTextures[tileset.ImagePath] = texture;
+        }
+    }
+
+    private async Task LoadTileImagesAsync(Tileset tileset, ITextureLoader textureLoader, CancellationToken cancellationToken)
+    {
+        var images = tileset.TileImages.Values
+            .Where(i => !_tileImages.ContainsKey(i.Path))
+            .GroupBy(i => i.Path)
+            .Select(g => g.First())
+            .ToList();
+
+        if (images.Count == 0)
+            return;
+
+        if (textureLoader is ITilesetTextureLoader packingLoader)
+        {
+            var atlas = await packingLoader.LoadTileImagesAsync(
+                images.Select(i => i.Path).ToList(),
+                Math.Max(0, TilesetExtrude),
                 TextureScaleMode.Nearest,
                 cancellationToken);
 
-            _tilesetTextures[tileset.ImagePath] = texture;
+            _tileImageTextures.Add(atlas.Texture);
+            for (int i = 0; i < images.Count; i++)
+                _tileImages[images[i].Path] = (atlas.Texture, atlas.Regions[i]);
+
+            return;
+        }
+
+        foreach (var image in images)
+        {
+            var texture = await textureLoader.LoadTextureAsync(image.Path, TextureScaleMode.Nearest, cancellationToken);
+            _tileImageTextures.Add(texture);
+            _tileImages[image.Path] = (texture, new Rectangle(0, 0, image.Width, image.Height));
         }
     }
 
@@ -53,14 +120,35 @@ public class TilemapRenderer : IDisposable
                     var tileset = tilemap.ResolveTileset(tile.Id);
                     if (tileset == null) continue;
 
-                    if (!_tilesetTextures.TryGetValue(tileset.ImagePath, out var texture))
-                        continue;
-
                     var displayGid = animator != null ? animator.ResolveGid(tile.Id) : tile.Id;
-                    var sourceRect = tileset.GetTileSourceRect(displayGid);
+
+                    ITexture texture;
+                    Rectangle sourceRect;
+                    float drawYOffset = 0f;
+
+                    if (tileset.IsImageCollection)
+                    {
+                        if (!tileset.TileImages.TryGetValue(displayGid, out var tileImage) ||
+                            !_tileImages.TryGetValue(tileImage.Path, out var entry))
+                            continue;
+
+                        texture = entry.Texture;
+                        sourceRect = entry.Source;
+                        // Tiled anchors collection images to the bottom-left of the cell.
+                        drawYOffset = tilemap.TileHeight - sourceRect.Height;
+                    }
+                    else
+                    {
+                        if (!_tilesetTextures.TryGetValue(tileset.ImagePath, out texture!))
+                            continue;
+
+                        var rect = tileset.GetPaddedTileSourceRect(
+                            displayGid, _tilesetExtrude.GetValueOrDefault(tileset.ImagePath));
+                        sourceRect = new Rectangle(rect.x, rect.y, rect.width, rect.height);
+                    }
 
                     var worldX = x * tilemap.TileWidth + layer.OffsetX + positionOffset.X + parallaxShiftX;
-                    var worldY = y * tilemap.TileHeight + layer.OffsetY + positionOffset.Y + parallaxShiftY;
+                    var worldY = y * tilemap.TileHeight + layer.OffsetY + positionOffset.Y + parallaxShiftY + drawYOffset;
 
                     // Tiled diagonal-flip combos in Y-down screen space (CCW-positive angles):
                     //   H+D = 90° CW,  V+D = 90° CCW,  H+V+D = 90° CW + H flip,  D alone = transpose
@@ -85,13 +173,13 @@ public class TilemapRenderer : IDisposable
                     }
 
                     var origin = d
-                        ? new Vector2(tilemap.TileWidth / 2f, tilemap.TileHeight / 2f)
+                        ? new Vector2(sourceRect.Width / 2f, sourceRect.Height / 2f)
                         : Vector2.Zero;
 
                     _batcher.Draw(
                         texture: texture,
                         position: new Vector2(worldX, worldY),
-                        sourceRect: new Rectangle(sourceRect.x, sourceRect.y, sourceRect.width, sourceRect.height),
+                        sourceRect: sourceRect,
                         scale: Vector2.One,
                         rotation: rotation,
                         origin: origin,
@@ -150,7 +238,13 @@ public class TilemapRenderer : IDisposable
         foreach (var texture in _tilesetTextures.Values)
             textureLoader.UnloadTexture(texture);
 
+        foreach (var texture in _tileImageTextures)
+            textureLoader.UnloadTexture(texture);
+
         _tilesetTextures.Clear();
+        _tilesetExtrude.Clear();
+        _tileImages.Clear();
+        _tileImageTextures.Clear();
     }
 
     /// <summary>Disposes the sprite batcher. Call <see cref="UnloadAll"/> first to avoid GPU texture leaks.</summary>
@@ -160,5 +254,8 @@ public class TilemapRenderer : IDisposable
         _disposed = true;
         _batcher.Dispose();
         _tilesetTextures.Clear();
+        _tilesetExtrude.Clear();
+        _tileImages.Clear();
+        _tileImageTextures.Clear();
     }
 }

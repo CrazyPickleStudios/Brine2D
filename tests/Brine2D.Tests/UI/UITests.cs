@@ -1376,6 +1376,235 @@ public class UITests
 
     #endregion
 
+    #region UIButton — cap-height centring, text effects and icon
+
+    private static readonly TextMetrics TestMetrics = new(20f, 14f, 24f);
+
+    private static IRenderer MakeMetricsRenderer(Vector2? measuredTextSize = null, TextMetrics? metrics = null)
+    {
+        var renderer = MakeRenderer(measuredTextSize ?? new Vector2(20f, 24f));
+        renderer.GetTextMetrics(default(TextRenderOptions)).ReturnsForAnyArgs(metrics ?? TestMetrics);
+        return renderer;
+    }
+
+    private static (float X, float Y, TextRenderOptions Options) SingleTextDraw(IRenderer renderer, string text)
+    {
+        var call = renderer.ReceivedCalls()
+            .Single(c => c.GetMethodInfo().Name == "DrawText" && c.GetArguments()[0] is string s && s == text && c.GetArguments().Length == 4 && c.GetArguments()[3] is TextRenderOptions);
+        var args = call.GetArguments();
+        return ((float)args[1]!, (float)args[2]!, (TextRenderOptions)args[3]!);
+    }
+
+    private static object?[] SingleTextureDraw(IRenderer renderer)
+    {
+        return renderer.ReceivedCalls()
+            .Single(c => c.GetMethodInfo().Name == "DrawTexture" && c.GetArguments().Length == 8)
+            .GetArguments();
+    }
+
+    [Fact]
+    public void UIButton_Render_CentersTextOnCapHeight()
+    {
+        var renderer = MakeMetricsRenderer();
+        var button = new UIButton("OK", new Vector2(100f, 100f), new Vector2(200f, 50f));
+
+        button.Render(renderer);
+
+        // centerY = 125; top = 125 - ascent 20 + cap 14 / 2 = 112
+        SingleTextDraw(renderer, "OK").Y.Should().BeApproximately(112f, 0.5f);
+    }
+
+    [Fact]
+    public void UIButton_Render_CenterOnCapHeightDisabled_CentersLineBox()
+    {
+        var renderer = MakeMetricsRenderer();
+        var button = new UIButton("OK", new Vector2(100f, 100f), new Vector2(200f, 50f)) { CenterOnCapHeight = false };
+
+        button.Render(renderer);
+
+        // top = 125 - 24 / 2 = 113
+        SingleTextDraw(renderer, "OK").Y.Should().BeApproximately(113f, 0.5f);
+    }
+
+    [Fact]
+    public void UIButton_Render_FontWithoutCapHeight_CentersLineBox()
+    {
+        var renderer = MakeMetricsRenderer(metrics: new TextMetrics(20f, 0f, 24f));
+        var button = new UIButton("OK", new Vector2(100f, 100f), new Vector2(200f, 50f));
+
+        button.Render(renderer);
+
+        SingleTextDraw(renderer, "OK").Y.Should().BeApproximately(113f, 0.5f);
+    }
+
+    [Fact]
+    public void UIButton_Render_MultilineText_CentersLineBox()
+    {
+        var renderer = MakeMetricsRenderer(new Vector2(20f, 48f));
+        var button = new UIButton("A\nB", new Vector2(100f, 100f), new Vector2(200f, 60f));
+
+        button.Render(renderer);
+
+        // top = 130 - 48 / 2 = 106
+        SingleTextDraw(renderer, "A\nB").Y.Should().BeApproximately(106f, 0.5f);
+    }
+
+    [Fact]
+    public void UIButton_Render_RendererWithoutMetrics_CentersLineBox()
+    {
+        var renderer = MakeRenderer(new Vector2(20f, 16f));
+        var button = new UIButton("OK", new Vector2(100f, 100f), new Vector2(200f, 50f));
+
+        button.Render(renderer);
+
+        SingleTextDraw(renderer, "OK").Y.Should().BeApproximately(117f, 0.5f);
+    }
+
+    [Fact]
+    public void UIButton_Render_ForwardsOutlineAndShadowToText()
+    {
+        var renderer = MakeMetricsRenderer();
+        var outline = new Color(1, 2, 3);
+        var shadow = new Color(4, 5, 6, 7);
+        var button = new UIButton("OK")
+        {
+            OutlineThickness = 2f,
+            OutlineColor = outline,
+            ShadowOffset = new Vector2(1f, 2f),
+            ShadowColor = shadow
+        };
+
+        button.Render(renderer);
+
+        var options = SingleTextDraw(renderer, "OK").Options;
+        options.OutlineThickness.Should().Be(2f);
+        options.OutlineColor.Should().Be(outline);
+        options.ShadowOffset.Should().Be(new Vector2(1f, 2f));
+        options.ShadowColor.Should().Be(shadow);
+    }
+
+    [Fact]
+    public void UIButton_Render_DefaultsHaveNoOutlineOrShadow()
+    {
+        var renderer = MakeMetricsRenderer();
+        var button = new UIButton("OK");
+
+        button.Render(renderer);
+
+        var options = SingleTextDraw(renderer, "OK").Options;
+        options.OutlineThickness.Should().Be(0f);
+        options.ShadowOffset.Should().BeNull();
+    }
+
+    [Fact]
+    public void UIButton_Render_IconAndText_CenteredAsGroup()
+    {
+        var renderer = MakeMetricsRenderer();
+        var icon = Substitute.For<ITexture>();
+        icon.Width.Returns(16);
+        icon.Height.Returns(16);
+        var button = new UIButton("OK", new Vector2(100f, 100f), new Vector2(200f, 50f)) { Icon = icon, IconSpacing = 8f };
+
+        button.Render(renderer);
+
+        // group = 16 + 8 + 20 = 44; groupX = 100 + (200 - 44) / 2 = 178
+        var draw = SingleTextureDraw(renderer);
+        draw[0].Should().BeSameAs(icon);
+        var position = (Vector2)draw[1]!;
+        position.X.Should().BeApproximately(178f, 0.5f);
+        position.Y.Should().BeApproximately(117f, 0.5f);
+        SingleTextDraw(renderer, "OK").X.Should().BeApproximately(202f, 0.5f);
+    }
+
+    [Fact]
+    public void UIButton_Render_IconOnly_CenteredAndNoText()
+    {
+        var renderer = MakeMetricsRenderer();
+        var icon = Substitute.For<ITexture>();
+        icon.Width.Returns(16);
+        icon.Height.Returns(16);
+        var button = new UIButton(string.Empty, new Vector2(100f, 100f), new Vector2(200f, 50f)) { Icon = icon };
+
+        button.Render(renderer);
+
+        ((Vector2)SingleTextureDraw(renderer)[1]!).X.Should().BeApproximately(192f, 0.5f);
+        renderer.DidNotReceiveWithAnyArgs().DrawText(default!, default, default, default(TextRenderOptions));
+    }
+
+    [Fact]
+    public void UIButton_Render_IconSourceRectAndSize_ScalesRegion()
+    {
+        var renderer = MakeMetricsRenderer();
+        var icon = Substitute.For<ITexture>();
+        var region = new Rectangle(32f, 0f, 32f, 32f);
+        var button = new UIButton(string.Empty) { Icon = icon, IconSourceRect = region, IconSize = new Vector2(16f, 16f) };
+
+        button.Render(renderer);
+
+        var draw = SingleTextureDraw(renderer);
+        ((Rectangle?)draw[2]).Should().Be(region);
+        ((Vector2?)draw[5]).Should().Be(new Vector2(0.5f, 0.5f));
+    }
+
+    [Fact]
+    public void UIButton_Render_Pressed_MovesIconAndTextByPressedContentOffset()
+    {
+        var icon = Substitute.For<ITexture>();
+        icon.Width.Returns(16);
+        icon.Height.Returns(16);
+
+        var idleRenderer = MakeMetricsRenderer();
+        var pressedRenderer = MakeMetricsRenderer();
+        var idle = new UIButton("OK", new Vector2(100f, 100f), new Vector2(200f, 50f)) { Icon = icon, PressedContentOffset = new Vector2(0f, 3f) };
+        var pressed = new UIButton("OK", new Vector2(100f, 100f), new Vector2(200f, 50f)) { Icon = icon, PressedContentOffset = new Vector2(0f, 3f) };
+        pressed.SetPressed(true);
+
+        idle.Render(idleRenderer);
+        pressed.Render(pressedRenderer);
+
+        ((Vector2)SingleTextureDraw(pressedRenderer)[1]!).Y
+            .Should().BeApproximately(((Vector2)SingleTextureDraw(idleRenderer)[1]!).Y + 3f, 0.01f);
+        SingleTextDraw(pressedRenderer, "OK").Y
+            .Should().BeApproximately(SingleTextDraw(idleRenderer, "OK").Y + 3f, 0.01f);
+    }
+
+    [Fact]
+    public void UIButton_Render_Disabled_DimsIcon()
+    {
+        var renderer = MakeMetricsRenderer();
+        var icon = Substitute.For<ITexture>();
+        icon.Width.Returns(16);
+        icon.Height.Returns(16);
+        var button = new UIButton("OK") { Icon = icon, IconTint = new Color(255, 0, 0), Enabled = false };
+
+        button.Render(renderer);
+
+        ((Color?)SingleTextureDraw(renderer)[6]).Should().Be(new Color(100, 100, 100));
+    }
+
+    [Fact]
+    public void UILabel_Render_ForwardsOutlineAndShadow()
+    {
+        var renderer = MakeRenderer();
+        var label = new UILabel("Hi")
+        {
+            OutlineThickness = 3f,
+            OutlineColor = new Color(9, 8, 7),
+            ShadowOffset = new Vector2(2f, 2f),
+            ShadowColor = new Color(1, 1, 1, 50)
+        };
+
+        label.Render(renderer);
+
+        var options = SingleTextDraw(renderer, "Hi").Options;
+        options.OutlineThickness.Should().Be(3f);
+        options.OutlineColor.Should().Be(new Color(9, 8, 7));
+        options.ShadowOffset.Should().Be(new Vector2(2f, 2f));
+        options.ShadowColor.Should().Be(new Color(1, 1, 1, 50));
+    }
+
+    #endregion
+
     #region UIButton — TextAlignment
 
     [Fact]

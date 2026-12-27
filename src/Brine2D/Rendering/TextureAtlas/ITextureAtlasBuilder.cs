@@ -26,6 +26,11 @@ public interface ITextureAtlasBuilder
     /// <param name="folderPath">Path to the folder containing textures.</param>
     /// <param name="pattern">Optional file pattern (e.g., "*.png").</param>
     /// <param name="recursive">Whether to search subfolders.</param>
+    /// <remarks>
+    /// Regions are named by their path relative to <paramref name="folderPath"/> without the extension,
+    /// using '/' separators, so <c>enemies/slime.png</c> and <c>pickups/slime.png</c> become
+    /// <c>enemies/slime</c> and <c>pickups/slime</c> rather than colliding. Files directly in the folder keep their bare name.
+    /// </remarks>
     ITextureAtlasBuilder AddFolder(string folderPath, string pattern = "*.png", bool recursive = false);
 
     /// <summary>

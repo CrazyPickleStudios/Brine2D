@@ -1077,6 +1077,8 @@ internal class EntityWorld : IEntityWorld, IDisposable
         return null;
     }
 
+    public bool IsPaused { get; set; }
+
     public void Update(GameTime gameTime)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
@@ -1095,6 +1097,7 @@ internal class EntityWorld : IEntityWorld, IDisposable
             foreach (var system in _updateSystems)
             {
                 if (!system.IsEnabled) continue;
+                if (IsPaused && !system.RunsWhenPaused) continue;
                 if (_updateSystems.IsQueuedForRemoval(system)) continue;
                 _currentSystemType = system.GetType();
                 try { system.Update(this, gameTime); }
@@ -1114,6 +1117,7 @@ internal class EntityWorld : IEntityWorld, IDisposable
                 var behavior = _behaviorsByUpdateOrder[i];
                 if (!behavior.IsEnabled || behavior.EntityOrNull?.IsActive != true)
                     continue;
+                if (IsPaused && !behavior.RunsWhenPaused) continue;
                 if (behavior._startFailed) continue;
                 try
                 {
@@ -1157,6 +1161,7 @@ internal class EntityWorld : IEntityWorld, IDisposable
             foreach (var system in _fixedUpdateSystems)
             {
                 if (!system.IsEnabled) continue;
+                if (IsPaused && !system.RunsWhenPaused) continue;
                 if (_fixedUpdateSystems.IsQueuedForRemoval(system)) continue;
                 _currentSystemType = system.GetType();
                 try { system.FixedUpdate(this, fixedTime); }
@@ -1176,6 +1181,7 @@ internal class EntityWorld : IEntityWorld, IDisposable
                 var behavior = _behaviorsByFixedUpdateOrder[i];
                 if (!behavior.IsEnabled || behavior.EntityOrNull?.IsActive != true)
                     continue;
+                if (IsPaused && !behavior.RunsWhenPaused) continue;
                 if (behavior._startFailed) continue;
                 try
                 {

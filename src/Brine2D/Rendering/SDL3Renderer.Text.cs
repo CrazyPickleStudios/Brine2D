@@ -41,6 +41,11 @@ internal sealed partial class SDL3Renderer
         return _textRenderer.MeasureTextWithOptions(text, options);
     }
 
+    public TextMetrics? GetTextMetrics(TextRenderOptions options)
+    {
+        return _textRenderer.GetTextMetrics(options);
+    }
+
     public void SetDefaultFont(IFont? font)
     {
         _textRenderer.SetDefaultFont(font);

@@ -5,6 +5,63 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [2.0.0] - 2026
+
+### Breaking changes
+
+- **The engine now updates, renders and feeds input to each scene's `UICanvas`.** `SceneManager` calls
+  `canvas.Update`, renders the canvas during the UI phase before `OnRenderUI`, and passes it mouse
+  and input-layer state. A scene that already does this itself will update and render twice and handle
+  mouse clicks twice. Delete that code, or set the obsolete `Brine2DOptions.AutoWireUICanvas` to
+  `false` while you migrate. The option is removed in 3.0.
+- **Button and label text is centred on the capitals, not the line box.** Fonts that sit high or low in
+  the line (Kenney Future, for one) now look centred in a button. Text in existing buttons can move by a
+  pixel or two, and a manual nudge you added to compensate will now double up. Set
+  `UIButton.CenterOnCapHeight = false` to keep the old placement.
+- **`IEntityWorld.IsPaused` is a new member.** Custom `IEntityWorld` implementations must add it.
+- **`ISystem.RunsWhenPaused` is a new member.** It has a default, so existing systems compile unchanged.
+- **Atlas region names from `AddFolder` include the sub-folder.** `AddFolder(path, recursive: true)` names
+  `enemies/slime.png` as `enemies/slime`, not `slime`, so two files with the same name in different
+  folders no longer collide. Files directly in the folder keep their plain names. Use `AddTexture(path,
+  name)` if you want a different name.
+- **Tilesets are padded when loaded.** `TilemapRenderer.TilesetExtrude` defaults to `1`, which repeats
+  each tile's edge pixels so scaled or fractional-zoom maps show no seams. Tilesets you padded by hand
+  will be padded twice; set `TilesetExtrude` to `0` for those.
+
+### Added
+
+- **World pause.** `IEntityWorld.IsPaused` stops update and fixed-update systems and behaviors without
+  touching their `IsEnabled` flags, so unpausing restores exactly what was running. Systems and behaviors
+  opt in to running while paused with `RunsWhenPaused` (`AudioSystem` does). Render systems keep drawing.
+- **UI text effects.** `UILabel` and `UIButton` have `OutlineThickness`, `OutlineColor`, `ShadowOffset`
+  and `ShadowColor`.
+- **Icon buttons.** `UIButton.Icon`, `IconSourceRect`, `IconSize`, `IconTint` and `IconSpacing`, and
+  `PressedContentOffset`, which moves the label and the icon down together while the button is pressed.
+- **Text metrics.** The renderer reports ascent and cap height so UI can centre on the capitals.
+- **Sprites from an atlas.** `SpriteComponent.SetRegion(AtlasRegion)` and `SetRegion(atlas, name)` set
+  the texture and source rectangle together.
+- **Save data.** `ISaveData` (`Save`, `TryLoad`, `Load`, `Exists`, `Delete`) writes JSON files to the
+  per-user application data folder, atomically, and returns the default for a missing or corrupt file.
+  Configure it with `Brine2DOptions.Saves`.
+- **Tiled collection-of-images tilesets.** `.tmj` and `.tsj` tilesets where each tile is its own image
+  now load. The renderer packs the images into one texture, or loads them separately when the texture
+  loader cannot pack. Images are anchored to the bottom of the tile cell as in Tiled.
+  `Tileset.IsImageCollection` and `Tileset.TileImages` expose them.
+- **`GameTimer` and `Cooldown`.** Timers you advance from your own update, so they pause with the world.
+  `GameTimer` is one-shot or repeating and reports every completed cycle; `Cooldown` gates actions with
+  `TryUse()`.
+- **Bézier curves.** `BezierCurve` (cubic, quadratic and line) with `GetPoint`, `GetTangent` and
+  `GetLength`, and `CurvePath`, which joins curves and moves along them at constant speed
+  (`GetPointAtDistance`, `GetTangentAtDistance`).
+- **Parallax backgrounds.** `ParallaxBackground` and `ParallaxLayer` draw tiled, scrolling layers with
+  per-axis parallax factors, optional auto-scroll, scale, tint and opacity.
+
+### Deprecated
+
+- `Brine2DOptions.AutoWireUICanvas`. Canvas wiring is always on in 2.0; the option is removed in 3.0.
+
+---
+
 ## [1.3.1] - 2026
 
 ### Fixed

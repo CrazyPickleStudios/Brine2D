@@ -40,6 +40,8 @@ internal sealed class FontStack : IDisposable
 
     public float Height { get; private set; }
 
+    public float CapHeight { get; private set; }
+
     public long LastUsedFrame { get; set; }
 
     public int TextCount => _texts.Count + _leftToRightTexts.Count;
@@ -75,6 +77,7 @@ internal sealed class FontStack : IDisposable
 
         stack.Ascent = TTF.GetFontAscent(font);
         stack.Height = TTF.GetFontHeight(font);
+        stack.CapHeight = TTF.GetGlyphMetrics(font, 'H', out _, out _, out _, out int capTop, out _) ? capTop : 0;
         return stack;
     }
 

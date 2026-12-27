@@ -73,6 +73,65 @@ public class UIButton : IUIComponent, IAnchoredUIComponent
     public float TextPadding { get; set; } = 8f;
 
     /// <summary>
+    /// Centres single-line text vertically on the capital letters instead of the full line box. Fonts
+    /// whose ascent and descent are uneven sit too high or low when the line box is centred. Text that
+    /// spans several lines, or a font that reports no capital height, uses the line box.
+    /// </summary>
+    public bool CenterOnCapHeight { get; set; } = true;
+
+    /// <summary>
+    /// Outline thickness in pixels. 0 disables the outline.
+    /// </summary>
+    public float OutlineThickness { get; set; }
+
+    /// <summary>
+    /// Outline colour. Only used when <see cref="OutlineThickness"/> is greater than 0.
+    /// </summary>
+    public Color OutlineColor { get; set; } = Color.Black;
+
+    /// <summary>
+    /// Drop-shadow offset in pixels. Null disables the shadow.
+    /// </summary>
+    public Vector2? ShadowOffset { get; set; }
+
+    /// <summary>
+    /// Drop-shadow colour. Only used when <see cref="ShadowOffset"/> is non-null.
+    /// </summary>
+    public Color ShadowColor { get; set; } = new Color(0, 0, 0, 128);
+
+    /// <summary>
+    /// Optional icon drawn before the text, or alone when <see cref="Text"/> is empty. The icon and
+    /// text are positioned as one group using <see cref="TextAlignment"/>.
+    /// </summary>
+    public ITexture? Icon { get; set; }
+
+    /// <summary>
+    /// Region of <see cref="Icon"/> to draw, for icons packed into a texture atlas. Null draws the whole texture.
+    /// </summary>
+    public Rectangle? IconSourceRect { get; set; }
+
+    /// <summary>
+    /// Size the icon is drawn at. Null uses the size of the icon region.
+    /// </summary>
+    public Vector2? IconSize { get; set; }
+
+    /// <summary>
+    /// Tint applied to the icon while the button is enabled.
+    /// </summary>
+    public Color IconTint { get; set; } = Color.White;
+
+    /// <summary>
+    /// Pixels between the icon and the text.
+    /// </summary>
+    public float IconSpacing { get; set; } = 8f;
+
+    /// <summary>
+    /// Offset applied to the text and icon while the button is pressed, so content follows a pressed
+    /// texture that sits lower. Defaults to no movement.
+    /// </summary>
+    public Vector2 PressedContentOffset { get; set; }
+
+    /// <summary>
     /// Event fired when button is clicked.
     /// </summary>
     public event Action? OnClick;
@@ -197,25 +256,92 @@ public class UIButton : IUIComponent, IAnchoredUIComponent
             renderer.DrawRectangleFilled(Position.X + Size.X - 2f, Position.Y, 2f, Size.Y, borderColor);
         }
 
-        if (!string.IsNullOrEmpty(Text))
+        RenderContent(renderer);
+    }
+
+    private void RenderContent(IRenderer renderer)
+    {
+        bool hasText = !string.IsNullOrEmpty(Text);
+        var iconSize = Icon != null ? ResolveIconSize() : Vector2.Zero;
+        bool hasIcon = iconSize.X > 0f && iconSize.Y > 0f;
+        if (!hasText && !hasIcon)
+            return;
+
+        var offset = _isPressed ? PressedContentOffset : Vector2.Zero;
+        float centerY = Position.Y + Size.Y / 2f + offset.Y;
+
+        var textColor = Enabled ? TextColor : new Color(100, 100, 100);
+        var options = new TextRenderOptions
         {
-            var textColor = Enabled ? TextColor : new Color(100, 100, 100);
-            var options = Font == null
-                ? new TextRenderOptions { Color = textColor, LineSpacing = 1.0f }
-                : new TextRenderOptions { Color = textColor, Font = Font, LineSpacing = 1.0f };
-            var textSize = renderer.MeasureText(Text, options);
+            Color = textColor,
+            Font = Font,
+            LineSpacing = 1.0f,
+            OutlineThickness = OutlineThickness,
+            OutlineColor = OutlineColor,
+            ShadowOffset = ShadowOffset,
+            ShadowColor = ShadowColor
+        };
 
-            float textX = TextAlignment switch
-            {
-                TextAlignment.Left  => Position.X + TextPadding,
-                TextAlignment.Right => Position.X + Size.X - textSize.X - TextPadding,
-                _                   => Position.X + (Size.X - textSize.X) / 2f
-            };
-            float textX2 = MathF.Round(textX);
-            float textY = MathF.Round(Position.Y + (Size.Y - textSize.Y) / 2f);
+        var textSize = hasText ? renderer.MeasureText(Text, options) : Vector2.Zero;
+        float groupWidth = (hasIcon ? iconSize.X : 0f) + (hasIcon && hasText ? IconSpacing : 0f) + textSize.X;
 
-            renderer.DrawText(Text, textX2, textY, options);
+        float groupX = TextAlignment switch
+        {
+            TextAlignment.Left  => Position.X + TextPadding,
+            TextAlignment.Right => Position.X + Size.X - groupWidth - TextPadding,
+            _                   => Position.X + (Size.X - groupWidth) / 2f
+        } + offset.X;
+
+        float contentX = groupX;
+        if (hasIcon)
+        {
+            var iconPosition = new Vector2(MathF.Round(contentX), MathF.Round(centerY - iconSize.Y / 2f));
+            DrawIcon(renderer, iconPosition, iconSize);
+            contentX += iconSize.X + IconSpacing;
         }
+
+        if (hasText)
+        {
+            float textY = MathF.Round(ResolveTextTop(renderer, options, textSize, centerY));
+            renderer.DrawText(Text, MathF.Round(contentX), textY, options);
+        }
+    }
+
+    private float ResolveTextTop(IRenderer renderer, TextRenderOptions options, Vector2 textSize, float centerY)
+    {
+        if (CenterOnCapHeight && !Text.Contains('\n') && renderer.GetTextMetrics(options) is { } metrics &&
+            metrics.CapCenteredTop(centerY) is { } top)
+        {
+            return top;
+        }
+
+        return centerY - textSize.Y / 2f;
+    }
+
+    private Vector2 ResolveIconSize()
+    {
+        if (IconSize.HasValue)
+            return IconSize.Value;
+
+        return IconSourceRect is { } region
+            ? new Vector2(region.Width, region.Height)
+            : new Vector2(Icon!.Width, Icon.Height);
+    }
+
+    private void DrawIcon(IRenderer renderer, Vector2 position, Vector2 size)
+    {
+        var source = IconSourceRect ?? new Rectangle(0, 0, Icon!.Width, Icon.Height);
+        if (source.Width <= 0f || source.Height <= 0f)
+            return;
+
+        renderer.DrawTexture(
+            Icon!,
+            position,
+            source,
+            Vector2.Zero,
+            0f,
+            new Vector2(size.X / source.Width, size.Y / source.Height),
+            Enabled ? IconTint : new Color(100, 100, 100));
     }
 
     public bool Contains(Vector2 screenPosition)

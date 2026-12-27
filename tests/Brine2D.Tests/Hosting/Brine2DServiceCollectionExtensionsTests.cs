@@ -35,6 +35,23 @@ public class Brine2DServiceCollectionExtensionsTests
     }
 
     [Fact]
+    public void AddBrine2D_RegistersSaveDataUsingConfiguredDirectory()
+    {
+        var options = new Brine2DOptions();
+        options.Saves.Directory = Path.Combine(Path.GetTempPath(), "brine2d-di-saves");
+
+        var services = new ServiceCollection();
+        services.AddSingleton(options);
+        services.AddBrine2D();
+
+        using var provider = services.BuildServiceProvider();
+        var saves = provider.GetRequiredService<Brine2D.Persistence.ISaveData>();
+
+        saves.Should().BeOfType<Brine2D.Persistence.JsonSaveData>()
+            .Which.Directory.Should().Be(Path.GetFullPath(options.Saves.Directory));
+    }
+
+    [Fact]
     public void AddPhysics_ConfiguresGravity_OverridingCoreDefaults()
     {
         var services = new ServiceCollection();

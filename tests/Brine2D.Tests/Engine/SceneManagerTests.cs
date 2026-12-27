@@ -10,9 +10,11 @@ using Brine2D.Systems.Audio;
 using Brine2D.Systems.Physics;
 using Brine2D.Systems.Rendering;
 using Brine2D.Threading;
+using Brine2D.UI;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
+using System.Numerics;
 
 namespace Brine2D.Tests.Engine;
 
@@ -267,13 +269,158 @@ public class SceneManagerTests : TestBase
         Assert.Equal(new[] { "ApplyPostProcessing", "EndFrame" }, log);
     }
 
+    [Fact]
+    public async Task CanvasWiring_UpdatesAndRendersSceneCanvas()
+    {
+        var input = CreateMouseInput(Vector2.Zero);
+        var renderer = Substitute.For<IRenderer>();
+        var component = Substitute.For<IUIComponent>();
+        component.Visible.Returns(true);
+        component.Enabled.Returns(true);
+        await using var manager = CreateManager(CreateCanvasScopeFactory(false, input), renderer: renderer, input: input);
+        await manager.LoadInitialSceneAsync<SimpleScene>(
+            sp => { sp.GetRequiredService<UICanvas>().Add(component); return new SimpleScene(); },
+            CancellationToken.None);
+
+        manager.Update(new GameTime(TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(0.25), 1));
+        manager.Render(default);
+
+        component.Received().Update(0.25f);
+        component.Received().Render(renderer);
+    }
+
+    [Fact]
+    public async Task CanvasWiring_RendersCanvasInUIPhaseBeforeOnRenderUI()
+    {
+        var log = new List<string>();
+        var input = CreateMouseInput(Vector2.Zero);
+        var renderer = Substitute.For<IRenderer>();
+        renderer.When(r => r.BeginUIPhase()).Do(_ => log.Add("BeginUIPhase"));
+        var component = Substitute.For<IUIComponent>();
+        component.Visible.Returns(true);
+        component.When(c => c.Render(Arg.Any<IRenderer>())).Do(_ => log.Add("Canvas"));
+        var scene = new OverlayScene(log, renderer);
+        await using var manager = CreateManager(
+            CreateScopeFactory(s => s.AddScoped(_ => new UICanvas(input)), typeof(OverlayScene)),
+            renderer: renderer,
+            input: input);
+        await manager.LoadInitialSceneAsync<OverlayScene>(
+            sp => { sp.GetRequiredService<UICanvas>().Add(component); return scene; },
+            CancellationToken.None);
+
+        manager.Render(default);
+
+        Assert.Equal(new[] { "OnRender", "OnRenderOverlay", "BeginUIPhase", "Canvas", "OnRenderUI" }, log);
+    }
+
+    [Fact]
+    public async Task CanvasWiring_WithoutLayerManager_FeedsMouseInputToCanvas()
+    {
+        var button = new UIButton("Go", new Vector2(10f, 10f), new Vector2(100f, 40f));
+        int clicks = 0;
+        button.OnClick += () => clicks++;
+        var input = CreateMouseInput(new Vector2(50f, 30f));
+        await using var manager = CreateManager(CreateCanvasScopeFactory(false, input), input: input);
+        await manager.LoadInitialSceneAsync<SimpleScene>(
+            sp => { sp.GetRequiredService<UICanvas>().Add(button); return new SimpleScene(); },
+            CancellationToken.None);
+
+        SetLeftButton(input, pressed: true, released: false);
+        manager.Update(default);
+        SetLeftButton(input, pressed: false, released: true);
+        manager.Update(default);
+
+        Assert.Equal(1, clicks);
+    }
+
+    [Fact]
+    public async Task CanvasWiring_WithLayerManager_RegistersCanvasAsLayerInsteadOfDirectInput()
+    {
+        var button = new UIButton("Go", new Vector2(10f, 10f), new Vector2(100f, 40f));
+        int clicks = 0;
+        button.OnClick += () => clicks++;
+        var input = CreateMouseInput(new Vector2(50f, 30f));
+        var factory = CreateCanvasScopeFactory(true, input);
+        await using var manager = CreateManager(factory, input: input);
+        await manager.LoadInitialSceneAsync<SimpleScene>(
+            sp => { sp.GetRequiredService<UICanvas>().Add(button); return new SimpleScene(); },
+            CancellationToken.None);
+        var layers = factory.CreateScope().ServiceProvider.GetRequiredService<InputLayerManager>();
+
+        SetLeftButton(input, pressed: true, released: false);
+        manager.Update(default);
+        SetLeftButton(input, pressed: false, released: true);
+        manager.Update(default);
+        Assert.Equal(0, clicks);
+
+        SetLeftButton(input, pressed: true, released: false);
+        layers.ProcessInput();
+        SetLeftButton(input, pressed: false, released: true);
+        layers.ProcessInput();
+
+        Assert.Equal(1, clicks);
+    }
+
+    [Fact]
+    public async Task CanvasWiring_AfterSceneChange_UnregistersPreviousCanvasLayer()
+    {
+        var input = CreateMouseInput(Vector2.Zero);
+        var factory = CreateCanvasScopeFactory(true, input);
+        await using var manager = CreateManager(factory, input: input);
+        var layers = factory.CreateScope().ServiceProvider.GetRequiredService<InputLayerManager>();
+        UICanvas? first = null;
+        await manager.LoadInitialSceneAsync<SimpleScene>(
+            sp => { first = sp.GetRequiredService<UICanvas>(); return new SimpleScene(); },
+            CancellationToken.None);
+        UICanvas? second = null;
+
+        await manager.LoadInitialSceneAsync<SimpleScene>(
+            sp => { second = sp.GetRequiredService<UICanvas>(); return new SimpleScene(); },
+            CancellationToken.None);
+
+        Assert.NotSame(first, second);
+        var probe = Substitute.For<IInputLayer>();
+        probe.Priority.Returns(0);
+        layers.RegisterLayer(probe);
+        layers.ProcessInput();
+        probe.Received(1).ProcessMouseInput(input, Arg.Any<bool>());
+    }
+
+#pragma warning disable CS0618
+    [Fact]
+    public async Task CanvasWiring_Disabled_DoesNotUpdateOrRenderCanvas()
+    {
+        var input = CreateMouseInput(Vector2.Zero);
+        var renderer = Substitute.For<IRenderer>();
+        var component = Substitute.For<IUIComponent>();
+        component.Visible.Returns(true);
+        component.Enabled.Returns(true);
+        await using var manager = CreateManager(
+            CreateCanvasScopeFactory(false, input),
+            renderer: renderer,
+            input: input,
+            options: new Brine2DOptions { LoadingScreenMinimumDisplayMs = 0, AutoWireUICanvas = false });
+        await manager.LoadInitialSceneAsync<SimpleScene>(
+            sp => { sp.GetRequiredService<UICanvas>().Add(component); return new SimpleScene(); },
+            CancellationToken.None);
+
+        manager.Update(default);
+        manager.Render(default);
+
+        component.DidNotReceive().Update(Arg.Any<float>());
+        component.DidNotReceive().Render(Arg.Any<IRenderer>());
+    }
+#pragma warning restore CS0618
+
     private SceneManager CreateManager(
         IServiceScopeFactory scopeFactory,
         IMainThreadDispatcher? dispatcher = null,
         FallbackSceneConfiguration? fallback = null,
         SceneWorldConfiguration? worldConfig = null,
         IRenderer? renderer = null,
-        ICameraManager? cameraManager = null) =>
+        ICameraManager? cameraManager = null,
+        IInputContext? input = null,
+        Brine2DOptions? options = null) =>
         new(
             logger: NullLogger<SceneManager>.Instance,
             scopeFactory: scopeFactory,
@@ -281,11 +428,11 @@ public class SceneManagerTests : TestBase
             services: new SceneFrameworkServices(
             NullLoggerFactory.Instance,
             renderer ?? Substitute.For<IRenderer>(),
-            Substitute.For<IInputContext>(),
+            input ?? Substitute.For<IInputContext>(),
             Substitute.For<IAudioPlayer>(),
             Substitute.For<IGameContext>()),
             cameraManager: cameraManager ?? Substitute.For<ICameraManager>(),
-            options: new Brine2DOptions { LoadingScreenMinimumDisplayMs = 0 },
+            options: options ?? new Brine2DOptions { LoadingScreenMinimumDisplayMs = 0 },
             sceneWorldConfig: worldConfig ?? ExcludeAllDefaultSystems(),
             fallbackSceneConfig: fallback);
 
@@ -298,7 +445,10 @@ public class SceneManagerTests : TestBase
         return dispatcher;
     }
 
-    private static IServiceScopeFactory CreateScopeFactory(params Type[] sceneTypes)
+    private static IServiceScopeFactory CreateScopeFactory(params Type[] sceneTypes) =>
+        CreateScopeFactory(null, sceneTypes);
+
+    private static IServiceScopeFactory CreateScopeFactory(Action<IServiceCollection>? configure, params Type[] sceneTypes)
     {
         var services = new ServiceCollection();
         services.AddLogging();
@@ -306,8 +456,33 @@ public class SceneManagerTests : TestBase
         services.AddScoped<ICamera>(_ => Substitute.For<ICamera>());
         foreach (var type in sceneTypes)
             services.AddTransient(type);
+        configure?.Invoke(services);
         return services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>();
     }
+
+    private static IInputContext CreateMouseInput(Vector2 position)
+    {
+        var input = Substitute.For<IInputContext>();
+        input.MousePosition.Returns(position);
+        return input;
+    }
+
+    private static void SetLeftButton(IInputContext input, bool pressed, bool released)
+    {
+        input.IsMouseButtonPressed(MouseButton.Left).Returns(pressed);
+        input.IsMouseButtonReleased(MouseButton.Left).Returns(released);
+        input.IsMouseButtonDown(MouseButton.Left).Returns(pressed);
+    }
+
+    private static IServiceScopeFactory CreateCanvasScopeFactory(bool withLayerManager, IInputContext input) =>
+        CreateScopeFactory(
+            services =>
+            {
+                services.AddScoped(_ => new UICanvas(input));
+                if (withLayerManager)
+                    services.AddSingleton(new InputLayerManager(input));
+            },
+            typeof(SimpleScene));
 
     private static SceneWorldConfiguration ExcludeAllDefaultSystems() => new(
         configure: null,

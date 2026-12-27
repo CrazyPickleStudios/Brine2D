@@ -94,6 +94,12 @@ public interface IDrawContext
     Vector2 MeasureText(string text, TextRenderOptions options);
 
     /// <summary>
+    /// Gets the vertical metrics of the font and size selected by <paramref name="options"/>.
+    /// </summary>
+    /// <returns>The metrics, or <c>null</c> when the renderer cannot report them.</returns>
+    TextMetrics? GetTextMetrics(TextRenderOptions options) => null;
+
+    /// <summary>
     /// Draw a nine-slice (9-patch) texture scaled to the destination rectangle.
     /// The four corners are drawn at their natural texel size; edges and center are stretched.
     /// </summary>

@@ -101,4 +101,36 @@ public sealed class TilesetTests
         width.Should().Be(24);
         height.Should().Be(32);
     }
+
+    [Fact]
+    public void GetPaddedTileSourceRect_ZeroExtrude_MatchesOriginalLayout()
+    {
+        var tileset = new Tileset { TileWidth = 16, TileHeight = 16, Columns = 4, FirstGid = 1, Spacing = 2, Margin = 4 };
+
+        tileset.GetPaddedTileSourceRect(6, 0).Should().Be(tileset.GetTileSourceRect(6));
+    }
+
+    [Fact]
+    public void GetPaddedTileSourceRect_InsetsTileInsideItsCell_IgnoringMarginAndSpacing()
+    {
+        var tileset = new Tileset { TileWidth = 16, TileHeight = 16, Columns = 4, FirstGid = 1, Spacing = 2, Margin = 4 };
+
+        // GID 6 = localId 5: column 1, row 1. Cells are 18x18 with extrude 1.
+        tileset.GetPaddedTileSourceRect(6, 1).Should().Be((19, 19, 16, 16));
+    }
+
+    [Fact]
+    public void GetPaddedTileSourceRect_EmptyTileAndCollection_ReturnZeroRect()
+    {
+        new Tileset { TileWidth = 16, TileHeight = 16, Columns = 4 }.GetPaddedTileSourceRect(0, 1).Should().Be((0, 0, 0, 0));
+        new Tileset { TileWidth = 16, TileHeight = 16, Columns = 0 }.GetPaddedTileSourceRect(1, 1).Should().Be((0, 0, 0, 0));
+    }
+
+    [Fact]
+    public void GetPaddedTileSourceRect_HonoursFirstGid()
+    {
+        var tileset = new Tileset { TileWidth = 8, TileHeight = 8, Columns = 2, FirstGid = 10 };
+
+        tileset.GetPaddedTileSourceRect(11, 2).Should().Be((12 + 2, 2, 8, 8));
+    }
 }

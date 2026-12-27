@@ -183,6 +183,12 @@ public abstract class Behavior
     public virtual int UpdateOrder => 0;
 
     /// <summary>
+    /// Whether this behavior keeps running while its world is paused (<see cref="IEntityWorld.IsPaused"/>).
+    /// Behaviors that do not run while paused are skipped during Update and FixedUpdate. Default is <c>false</c>.
+    /// </summary>
+    public virtual bool RunsWhenPaused => false;
+
+    /// <summary>
     /// Controls execution order relative to other behaviors during FixedUpdate.
     /// Lower values run first. Default is 0. Behaviors with the same order
     /// run in the order they were added.

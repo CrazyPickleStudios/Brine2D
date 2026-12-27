@@ -1405,7 +1405,7 @@ FPS: 60 (16.67ms)    Draw Calls: 12    Entities: 1,247    Systems: 8
 - Joints: revolute, distance, weld, prismatic, motor, wheel, mouse
 - Particle system: GPU-instanced rendering, SDF soft circles, trails (sprites and line ribbon), sub-emitters (birth / death / lifetime-fraction triggers), coherent turbulence, `IParticleForce`, animated sprite frames, multi-stop color gradients, local-space simulation, warmup pre-simulation, object pooling
 - Sprite animation: `AnimatorComponent` with `SpriteAnimator`, code-driven state machine, animation layers (independent tracks with mask, weight, blend mode), 1D and 2D blend trees, cross-fade, ping-pong, per-frame hit boxes and clip events
-- Tilemap: Tiled (`.tmj`) orthogonal maps; embedded and external (`.tsj`) tilesets; tile, object, image, and group layers (with inherited parallax, opacity, tint, and offset); tile animation; tile flipping (H/V/diagonal); multi-tileset GID resolution; solid and one-way platform collision rect generation with greedy merge; world↔tile coordinate conversion with full parallax support; custom properties on maps, layers, tilesets, tiles, and objects; CSV and base64+zlib/gzip/zstd tile data encodings; ECS integration via `TilemapComponent` + `TilemapSystem`
+- Tilemap: Tiled (`.tmj`) orthogonal maps; embedded and external (`.tsj`) tilesets, including collection-of-images tilesets; automatic tile-edge padding against seams; tile, object, image, and group layers (with inherited parallax, opacity, tint, and offset); tile animation; tile flipping (H/V/diagonal); multi-tileset GID resolution; solid and one-way platform collision rect generation with greedy merge; world↔tile coordinate conversion with full parallax support; custom properties on maps, layers, tilesets, tiles, and objects; CSV and base64+zlib/gzip/zstd tile data encodings; ECS integration via `TilemapComponent` + `TilemapSystem`
 
 **Loading and rendering a tilemap**
 
@@ -1462,9 +1462,15 @@ var (tx, ty) = tilemap.WorldToTile(player.X, player.Y, layer, camera.Position);
 // Tile grid → world position:
 var (wx, wy) = tilemap.TileToWorld(tx, ty, layer);
 ~~~
-- UI framework: canvas, buttons, labels, scroll views
+- UI framework: canvas (updated, rendered and fed input by the engine), buttons with icons and pressed offsets, labels, outline and shadow text, cap-height centring, scroll views
+- World pause: `World.IsPaused` freezes update and fixed-update systems and behaviors; opt back in with `RunsWhenPaused`
+- Timing helpers: `GameTimer` (one-shot or repeating) and `Cooldown`
+- Curves: `BezierCurve` and `CurvePath` for constant-speed movement along paths
+- Parallax backgrounds: `ParallaxBackground` with tiled, auto-scrolling layers
+- Atlas sprites: `SpriteComponent.SetRegion(atlas, "name")`
 
 ### Developer Experience
+- `ISaveData`: JSON save files in the per-user data folder, written atomically, with defaults for missing or corrupt files
 - ASP.NET Core DI container
 - `Microsoft.Extensions.Logging` structured logging
 - Engine options validated at `Build()` via `DataAnnotations`; bad config fails fast with a clear error

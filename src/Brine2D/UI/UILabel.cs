@@ -46,6 +46,26 @@ public class UILabel : IUIComponent, IAnchoredUIComponent
     public float MaxWidth { get; set; } = 0f;
 
     /// <summary>
+    /// Outline thickness in pixels. 0 disables the outline.
+    /// </summary>
+    public float OutlineThickness { get; set; }
+
+    /// <summary>
+    /// Outline colour. Only used when <see cref="OutlineThickness"/> is greater than 0.
+    /// </summary>
+    public Color OutlineColor { get; set; } = Color.Black;
+
+    /// <summary>
+    /// Drop-shadow offset in pixels. Null disables the shadow.
+    /// </summary>
+    public Vector2? ShadowOffset { get; set; }
+
+    /// <summary>
+    /// Drop-shadow colour. Only used when <see cref="ShadowOffset"/> is non-null.
+    /// </summary>
+    public Color ShadowColor { get; set; } = new Color(0, 0, 0, 128);
+
+    /// <summary>
     /// Fired when the label is clicked.
     /// </summary>
     public event Action? OnClick;
@@ -77,7 +97,11 @@ public class UILabel : IUIComponent, IAnchoredUIComponent
         {
             Color = Color,
             Font = Font,
-            MaxWidth = MaxWidth > 0f ? MaxWidth : (float?)null
+            MaxWidth = MaxWidth > 0f ? MaxWidth : (float?)null,
+            OutlineThickness = OutlineThickness,
+            OutlineColor = OutlineColor,
+            ShadowOffset = ShadowOffset,
+            ShadowColor = ShadowColor
         };
 
         Size = renderer.MeasureText(Text, options);

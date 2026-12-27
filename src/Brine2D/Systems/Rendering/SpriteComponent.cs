@@ -3,6 +3,7 @@ using System.Text.Json.Serialization;
 using Brine2D.Core;
 using Brine2D.ECS;
 using Brine2D.Rendering;
+using Brine2D.Rendering.TextureAtlas;
 
 namespace Brine2D.Systems.Rendering;
 
@@ -115,4 +116,40 @@ public class SpriteComponent : Component
     /// </summary>
     [JsonIgnore]
     public IMaterial? Material { get; set; }
+
+    /// <summary>
+    /// The atlas region last assigned with <see cref="SetRegion(AtlasRegion)"/>, or null when the
+    /// sprite was set up with a texture path or texture directly.
+    /// </summary>
+    [JsonIgnore]
+    public AtlasRegion? Region { get; private set; }
+
+    /// <summary>
+    /// Points this sprite at a region of a texture atlas by assigning <see cref="Texture"/> to the
+    /// atlas texture and <see cref="SourceRect"/> to the region's rectangle.
+    /// </summary>
+    /// <param name="region">The region to draw.</param>
+    /// <returns>This component, for chaining.</returns>
+    public SpriteComponent SetRegion(AtlasRegion region)
+    {
+        ArgumentNullException.ThrowIfNull(region);
+
+        Texture = region.AtlasTexture;
+        SourceRect = region.SourceRect;
+        Region = region;
+        return this;
+    }
+
+    /// <summary>
+    /// Points this sprite at the named region of <paramref name="atlas"/>.
+    /// </summary>
+    /// <param name="atlas">The atlas containing the region.</param>
+    /// <param name="regionName">The region name.</param>
+    /// <returns>This component, for chaining.</returns>
+    /// <exception cref="KeyNotFoundException">If the region doesn't exist.</exception>
+    public SpriteComponent SetRegion(ITextureAtlas atlas, string regionName)
+    {
+        ArgumentNullException.ThrowIfNull(atlas);
+        return SetRegion(atlas.GetRegion(regionName));
+    }
 }

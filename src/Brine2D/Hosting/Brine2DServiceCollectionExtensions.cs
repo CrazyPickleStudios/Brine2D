@@ -5,6 +5,7 @@ using Brine2D.ECS;
 using Brine2D.Engine;
 using Brine2D.Events;
 using Brine2D.Input;
+using Brine2D.Persistence;
 using Brine2D.Physics;
 using Brine2D.Pooling;
 using Brine2D.Rendering;
@@ -40,6 +41,7 @@ public static class Brine2DServiceCollectionExtensions
         services.TryAddSingleton<RenderingOptions>(sp => sp.GetRequiredService<Brine2DOptions>().Rendering);
         services.TryAddSingleton<ECSOptions>(sp => sp.GetRequiredService<Brine2DOptions>().ECS);
         services.TryAddSingleton<AudioOptions>(sp => sp.GetRequiredService<Brine2DOptions>().Audio);
+        services.TryAddSingleton<SaveOptions>(sp => sp.GetRequiredService<Brine2DOptions>().Saves);
 
         AddBrineCore(services);
         AddECSCore(services);
@@ -61,6 +63,7 @@ public static class Brine2DServiceCollectionExtensions
         services.TryAddSingleton<IEventBus>(sp => sp.GetRequiredService<EventBus>());
 
         services.TryAddSingleton<IMainThreadDispatcher, MainThreadDispatcher>();
+        services.TryAddSingleton<ISaveData, JsonSaveData>();
 
         services.TryAddSingleton(sp =>
         {

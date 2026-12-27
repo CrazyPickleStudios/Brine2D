@@ -2,6 +2,7 @@ using System.Numerics;
 using Brine2D.Core;
 using Brine2D.ECS;
 using Brine2D.Rendering;
+using Brine2D.Rendering.TextureAtlas;
 using Brine2D.Systems.Rendering;
 using NSubstitute;
 
@@ -440,6 +441,56 @@ public class SpriteComponentTests : TestBase
         sprite.Material = null;
 
         Assert.Null(sprite.Material);
+    }
+
+    #endregion
+
+    #region Atlas Regions
+
+    [Fact]
+    public void SetRegion_AssignsAtlasTextureAndSourceRect()
+    {
+        var sprite = new SpriteComponent();
+        var atlasTexture = Substitute.For<ITexture>();
+        atlasTexture.Width.Returns(256);
+        atlasTexture.Height.Returns(256);
+        var region = new AtlasRegion("hero", new Rectangle(16, 32, 24, 24), atlasTexture);
+
+        var result = sprite.SetRegion(region);
+
+        Assert.Same(sprite, result);
+        Assert.Same(atlasTexture, sprite.Texture);
+        Assert.Equal(new Rectangle(16, 32, 24, 24), sprite.SourceRect);
+        Assert.Same(region, sprite.Region);
+    }
+
+    [Fact]
+    public void SetRegion_ByName_LooksUpRegionInAtlas()
+    {
+        var sprite = new SpriteComponent();
+        var atlasTexture = Substitute.For<ITexture>();
+        atlasTexture.Width.Returns(64);
+        atlasTexture.Height.Returns(64);
+        var region = new AtlasRegion("coin", new Rectangle(0, 0, 8, 8), atlasTexture);
+        var atlas = Substitute.For<ITextureAtlas>();
+        atlas.GetRegion("coin").Returns(region);
+
+        sprite.SetRegion(atlas, "coin");
+
+        Assert.Same(region, sprite.Region);
+        Assert.Same(atlasTexture, sprite.Texture);
+    }
+
+    [Fact]
+    public void SetRegion_NullRegion_Throws()
+    {
+        Assert.Throws<ArgumentNullException>(() => new SpriteComponent().SetRegion((AtlasRegion)null!));
+    }
+
+    [Fact]
+    public void Region_DefaultIsNull()
+    {
+        Assert.Null(new SpriteComponent().Region);
     }
 
     #endregion

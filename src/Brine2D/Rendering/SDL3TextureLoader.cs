@@ -5,7 +5,7 @@ using System.Runtime.InteropServices;
 
 namespace Brine2D.Rendering;
 
-public class SDL3TextureLoader : ITextureLoader
+public class SDL3TextureLoader : ITextureLoader, ITilesetTextureLoader
 {
     private readonly ILogger<SDL3TextureLoader> _logger;
     private readonly ITextureContext _textureContext;
@@ -59,6 +59,48 @@ public class SDL3TextureLoader : ITextureLoader
         {
             if (!surfaceConsumed)
                 SDL3.SDL.DestroySurface(surfaceInfo.Surface);
+            throw;
+        }
+    }
+
+    public async Task<ITexture> LoadTilesetTextureAsync(
+        string path,
+        TilesetSheet sheet,
+        int extrude,
+        TextureScaleMode scaleMode = TextureScaleMode.Nearest,
+        CancellationToken cancellationToken = default)
+    {
+        ObjectDisposedException.ThrowIf(_disposed == 1, this);
+        ArgumentException.ThrowIfNullOrWhiteSpace(path);
+
+        if (extrude <= 0)
+            return await LoadTextureAsync(path, scaleMode, cancellationToken);
+
+        if (!File.Exists(path))
+            throw new FileNotFoundException($"Texture file not found: {path}");
+
+        var fileData = await Task.Run(() => File.ReadAllBytes(path), cancellationToken);
+
+        var padded = await Task.Run(
+            () => BuildPaddedTilesetSurface(fileData, path, sheet, extrude),
+            cancellationToken);
+
+        bool surfaceConsumed = false;
+        try
+        {
+            ITexture texture = null!;
+            _mainThreadDispatcher.RunOnMainThread(() =>
+            {
+                surfaceConsumed = true;
+                texture = CreateTextureFromSurface(padded, scaleMode, path);
+            }, waitForCompletion: true);
+
+            return texture;
+        }
+        catch
+        {
+            if (!surfaceConsumed)
+                SDL3.SDL.DestroySurface(padded.Surface);
             throw;
         }
     }
@@ -187,6 +229,155 @@ public class SDL3TextureLoader : ITextureLoader
         {
             SDL3.SDL.DestroySurface(surfaceInfo.Surface);
         }
+    }
+
+    private SurfaceInfo BuildPaddedTilesetSurface(byte[] fileData, string path, TilesetSheet sheet, int extrude)
+    {
+        var (sourcePixels, sourceWidth, sourceHeight) = DecodePixels(fileData, path);
+
+        if (sheet.Rows <= 0)
+        {
+            int usable = sourceHeight - sheet.Margin + sheet.Spacing;
+            sheet = sheet with { Rows = Math.Max(1, usable / (sheet.TileHeight + sheet.Spacing)) };
+        }
+
+        var padded = TilesetPadder.Pad(sourcePixels, sourceWidth, sourceHeight, sheet, extrude, out var width, out var height);
+        return CreateSurfaceFromPixels(padded, width, height);
+    }
+
+    public async Task<TileImageAtlas> LoadTileImagesAsync(
+        IReadOnlyList<string> paths,
+        int extrude,
+        TextureScaleMode scaleMode = TextureScaleMode.Nearest,
+        CancellationToken cancellationToken = default)
+    {
+        ObjectDisposedException.ThrowIf(_disposed == 1, this);
+        ArgumentNullException.ThrowIfNull(paths);
+        ArgumentOutOfRangeException.ThrowIfNegative(extrude);
+
+        if (paths.Count == 0)
+            throw new ArgumentException("At least one image path is required.", nameof(paths));
+
+        foreach (var path in paths)
+        {
+            if (!File.Exists(path))
+                throw new FileNotFoundException($"Texture file not found: {path}");
+        }
+
+        var packed = await Task.Run(() => BuildTileImageAtlasSurface(paths, extrude, cancellationToken), cancellationToken);
+
+        bool surfaceConsumed = false;
+        try
+        {
+            ITexture texture = null!;
+            _mainThreadDispatcher.RunOnMainThread(() =>
+            {
+                surfaceConsumed = true;
+                texture = CreateTextureFromSurface(packed.Surface, scaleMode, "tile image atlas");
+            }, waitForCompletion: true);
+
+            return new TileImageAtlas(texture, packed.Regions);
+        }
+        catch
+        {
+            if (!surfaceConsumed)
+                SDL3.SDL.DestroySurface(packed.Surface.Surface);
+            throw;
+        }
+    }
+
+    private (SurfaceInfo Surface, Core.Rectangle[] Regions) BuildTileImageAtlasSurface(
+        IReadOnlyList<string> paths,
+        int extrude,
+        CancellationToken cancellationToken)
+    {
+        var images = new (byte[] Pixels, int Width, int Height)[paths.Count];
+        for (int i = 0; i < paths.Count; i++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            images[i] = DecodePixels(File.ReadAllBytes(paths[i]), paths[i]);
+        }
+
+        var positions = TileImagePacker.Pack(
+            images.Select(i => (i.Width, i.Height)).ToArray(),
+            extrude,
+            TileImagePacker.DefaultMaxWidth,
+            out var atlasWidth,
+            out var atlasHeight);
+
+        var atlas = new byte[atlasWidth * atlasHeight * 4];
+        var regions = new Core.Rectangle[paths.Count];
+
+        for (int i = 0; i < images.Length; i++)
+        {
+            var (pixels, width, height) = images[i];
+            var (left, top) = positions[i];
+            regions[i] = new Core.Rectangle(left, top, width, height);
+
+            for (int y = -extrude; y < height + extrude; y++)
+            {
+                int sy = Math.Clamp(y, 0, height - 1);
+                for (int x = -extrude; x < width + extrude; x++)
+                {
+                    int sx = Math.Clamp(x, 0, width - 1);
+                    pixels.AsSpan((sy * width + sx) * 4, 4)
+                        .CopyTo(atlas.AsSpan(((top + y) * atlasWidth + left + x) * 4, 4));
+                }
+            }
+        }
+
+        return (CreateSurfaceFromPixels(atlas, atlasWidth, atlasHeight), regions);
+    }
+
+    private static unsafe (byte[] Pixels, int Width, int Height) DecodePixelsFromSurface(nint surface)
+    {
+        var s = Marshal.PtrToStructure<SDL3.SDL.Surface>(surface);
+        var pixels = new byte[s.Width * s.Height * 4];
+        var source = (byte*)s.Pixels;
+
+        for (int y = 0; y < s.Height; y++)
+        {
+            new ReadOnlySpan<byte>(source + y * s.Pitch, s.Width * 4)
+                .CopyTo(pixels.AsSpan(y * s.Width * 4, s.Width * 4));
+        }
+
+        return (pixels, s.Width, s.Height);
+    }
+
+    private (byte[] Pixels, int Width, int Height) DecodePixels(byte[] fileData, string path)
+    {
+        var decoded = DecodeImageData(fileData, path);
+        var converted = SDL3.SDL.ConvertSurface(decoded.Surface, SDL3.SDL.PixelFormat.ARGB8888);
+        SDL3.SDL.DestroySurface(decoded.Surface);
+
+        if (converted == IntPtr.Zero)
+            throw new InvalidOperationException($"Failed to convert image {path}: {SDL3.SDL.GetError()}");
+
+        try
+        {
+            return DecodePixelsFromSurface(converted);
+        }
+        finally
+        {
+            SDL3.SDL.DestroySurface(converted);
+        }
+    }
+
+    private static unsafe SurfaceInfo CreateSurfaceFromPixels(byte[] pixels, int width, int height)
+    {
+        var surface = SDL3.SDL.CreateSurface(width, height, SDL3.SDL.PixelFormat.ARGB8888);
+        if (surface == IntPtr.Zero)
+            throw new InvalidOperationException($"Failed to create surface: {SDL3.SDL.GetError()}");
+
+        var d = Marshal.PtrToStructure<SDL3.SDL.Surface>(surface);
+        var dest = (byte*)d.Pixels;
+        for (int y = 0; y < height; y++)
+        {
+            pixels.AsSpan(y * width * 4, width * 4)
+                .CopyTo(new Span<byte>(dest + y * d.Pitch, width * 4));
+        }
+
+        return new SurfaceInfo { Surface = surface, Width = width, Height = height };
     }
 
     private SurfaceInfo DecodeImageData(byte[] fileData, string path)

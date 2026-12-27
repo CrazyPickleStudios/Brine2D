@@ -444,6 +444,14 @@ public interface IEntityWorld : IDisposable
     #region Update and Render
 
     /// <summary>
+    /// Whether the world is paused. While paused, <see cref="Update"/> and <see cref="FixedUpdate"/> skip every
+    /// system and behavior except those that opt in through <see cref="ISystem.RunsWhenPaused"/> or
+    /// <see cref="Behavior.RunsWhenPaused"/>. Rendering is unaffected, and the enabled state of individual
+    /// systems and behaviors is never changed, so resuming restores exactly what was running before.
+    /// </summary>
+    bool IsPaused { get; set; }
+
+    /// <summary>
     /// Updates all systems and entities in the world.
     /// </summary>
     void Update(GameTime gameTime);

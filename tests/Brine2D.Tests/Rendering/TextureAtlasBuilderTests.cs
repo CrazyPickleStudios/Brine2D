@@ -79,6 +79,39 @@ public class TextureAtlasBuilderTests : IDisposable
     }
 
     [Fact]
+    public async Task BuildAsync_AddFolderRecursive_SameFileNameInSubfolders_GetsFolderQualifiedRegionNames()
+    {
+        WriteSolidPng(Path.Combine("sprites", "enemies", "slime.png"), 0xFFFF0000);
+        WriteSolidPng(Path.Combine("sprites", "pickups", "slime.png"), 0xFF0000FF);
+        WriteSolidPng(Path.Combine("sprites", "hero.png"), 0xFF00FF00);
+        var capture = new AtlasCapture();
+        var builder = CreateBuilder(CreateCapturingContext(capture), new TextureAtlasOptions { Padding = 0 });
+
+        var collection = await builder
+            .AddFolder(Path.Combine(_directory, "sprites"), "*.png", recursive: true)
+            .BuildAsync();
+
+        Assert.True(collection.ContainsRegion("hero"));
+        var enemy = collection.GetRegion("enemies/slime").SourceRect;
+        var pickup = collection.GetRegion("pickups/slime").SourceRect;
+        Assert.Equal(0xFFFF0000u, capture.PixelAt((int)enemy.X, (int)enemy.Y));
+        Assert.Equal(0xFF0000FFu, capture.PixelAt((int)pickup.X, (int)pickup.Y));
+    }
+
+    [Theory]
+    [InlineData("assets", "assets/hero.png", "hero")]
+    [InlineData("assets", "assets/enemies/slime.png", "enemies/slime")]
+    [InlineData("assets", "assets/a/b/c.tile.png", "a/b/c.tile")]
+    public void GetFolderRegionName_IsRelativePathWithoutExtension(string folder, string file, string expected)
+    {
+        var actual = TextureAtlasBuilder.GetFolderRegionName(
+            folder.Replace('/', Path.DirectorySeparatorChar),
+            file.Replace('/', Path.DirectorySeparatorChar));
+
+        Assert.Equal(expected, actual);
+    }
+
+    [Fact]
     public async Task BuildAsync_TextureTallerThanMaxHeight_Throws()
     {
         var path = WriteSolidPng("tall.png", 0xFFFFFFFF, width: 4, height: 40);

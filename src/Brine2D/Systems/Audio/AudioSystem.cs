@@ -59,6 +59,8 @@ public sealed class AudioSystem : UpdateSystemBase, IDisposable
         _logger = logger;
     }
 
+    public override bool RunsWhenPaused => true;
+
     public override void Update(IEntityWorld world, GameTime gameTime)
     {
         PollStoppedTracks();

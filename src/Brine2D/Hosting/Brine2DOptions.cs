@@ -3,6 +3,7 @@ using System.ComponentModel.DataAnnotations;
 using Brine2D.Assets;
 using Brine2D.Audio;
 using Brine2D.ECS;
+using Brine2D.Persistence;
 using Brine2D.Rendering;
 
 namespace Brine2D.Hosting;
@@ -22,6 +23,9 @@ public sealed class Brine2DOptions
 
     /// <summary>ECS configuration.</summary>
     public ECSOptions ECS { get; init; } = new();
+
+    /// <summary>Save data configuration.</summary>
+    public SaveOptions Saves { get; init; } = new();
 
     /// <summary>
     ///     Time in seconds to wait for the game thread's finally block to complete after a forced
@@ -53,6 +57,13 @@ public sealed class Brine2DOptions
     [Range(0, int.MaxValue, ErrorMessage = "LoadingScreenMinimumDisplayMs must be 0 or greater.")]
     public int LoadingScreenMinimumDisplayMs { get; set; } = 200;
     
+    /// <summary>
+    ///     Whether the engine drives each scene's <see cref="Brine2D.UI.UICanvas"/>: it updates the canvas,
+    ///     renders it during the UI phase before <c>OnRenderUI</c>, and feeds it input. Default: <c>true</c>.
+    /// </summary>
+    [Obsolete("Canvas wiring is always on in 2.0. This opt-out only eases migration from scenes that update, render and feed input to the canvas themselves, and will be removed in 3.0.")]
+    public bool AutoWireUICanvas { get; set; } = true;
+
     /// <summary>Rendering configuration.</summary>
     public RenderingOptions Rendering { get; init; } = new();
 

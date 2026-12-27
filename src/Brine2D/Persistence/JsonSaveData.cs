@@ -1,0 +1,133 @@
+using System.Diagnostics.CodeAnalysis;
+using System.Text.Json;
+using Microsoft.Extensions.Logging;
+
+namespace Brine2D.Persistence;
+
+/// <summary>
+/// <see cref="ISaveData"/> implementation that stores each key as a JSON file in a folder.
+/// </summary>
+public sealed class JsonSaveData : ISaveData
+{
+    private const string Extension = ".json";
+
+    private static readonly JsonSerializerOptions DefaultSerializerOptions = new()
+    {
+        WriteIndented = true,
+        IncludeFields = true
+    };
+
+    private readonly string _directory;
+    private readonly JsonSerializerOptions _serializerOptions;
+    private readonly ILogger<JsonSaveData>? _logger;
+
+    public JsonSaveData(SaveOptions options, ILogger<JsonSaveData>? logger = null)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+
+        _directory = options.ResolveDirectory();
+        _serializerOptions = options.SerializerOptions ?? DefaultSerializerOptions;
+        _logger = logger;
+    }
+
+    /// <summary>
+    /// The folder save files are written to.
+    /// </summary>
+    public string Directory => _directory;
+
+    public bool Exists(string key) => File.Exists(GetPath(key));
+
+    public void Save<T>(string key, T value)
+    {
+        var path = GetPath(key);
+        var tempPath = path + ".tmp";
+
+        System.IO.Directory.CreateDirectory(_directory);
+
+        try
+        {
+            using (var stream = File.Create(tempPath))
+            {
+                JsonSerializer.Serialize(stream, value, _serializerOptions);
+            }
+
+            File.Move(tempPath, path, overwrite: true);
+        }
+        catch
+        {
+            TryDelete(tempPath);
+            throw;
+        }
+    }
+
+    public bool TryLoad<T>(string key, [NotNullWhen(true)] out T? value)
+    {
+        var path = GetPath(key);
+        value = default;
+
+        if (!File.Exists(path))
+            return false;
+
+        try
+        {
+            using var stream = File.OpenRead(path);
+            value = JsonSerializer.Deserialize<T>(stream, _serializerOptions);
+            return value is not null;
+        }
+        catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
+        {
+            _logger?.LogWarning(ex, "Could not read save data '{Key}' from {Path}", key, path);
+            value = default;
+            return false;
+        }
+    }
+
+    public T Load<T>(string key, T defaultValue) =>
+        TryLoad<T>(key, out var value) ? value : defaultValue;
+
+    public bool Delete(string key)
+    {
+        var path = GetPath(key);
+        if (!File.Exists(path))
+            return false;
+
+        File.Delete(path);
+        return true;
+    }
+
+    private string GetPath(string key)
+    {
+        ValidateKey(key);
+        return Path.Combine(_directory, key + Extension);
+    }
+
+    private static void ValidateKey(string key)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(key);
+
+        if (key is "." or ".." ||
+            key.EndsWith('.') ||
+            key.AsSpan().IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 ||
+            key.Contains('/') ||
+            key.Contains('\\'))
+        {
+            throw new ArgumentException(
+                $"'{key}' is not a valid save key. Keys are used as file names and cannot contain path separators or invalid file name characters.",
+                nameof(key));
+        }
+    }
+
+    private static void TryDelete(string path)
+    {
+        try
+        {
+            File.Delete(path);
+        }
+        catch (IOException)
+        {
+        }
+        catch (UnauthorizedAccessException)
+        {
+        }
+    }
+}

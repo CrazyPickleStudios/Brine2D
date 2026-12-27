@@ -26,4 +26,11 @@ public interface ISystem
     ///     Disabled systems are skipped during Update().
     /// </summary>
     bool IsEnabled { get; set; }
+
+    /// <summary>
+    ///     Whether this system keeps running while its world is paused (<see cref="IEntityWorld.IsPaused"/>).
+    ///     Systems that do not run while paused are skipped during Update() and FixedUpdate(), and resume
+    ///     without any change to <see cref="IsEnabled"/>. Default: <c>false</c>.
+    /// </summary>
+    bool RunsWhenPaused => false;
 }

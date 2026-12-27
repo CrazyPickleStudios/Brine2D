@@ -1933,21 +1933,21 @@ public sealed class TmjLoaderTests : IDisposable
 
     #endregion
 
-    #region Image Collection Tileset Guard
+    #region Image Collection Tilesets
 
     [Fact]
-    public async Task LoadAsync_ImageCollectionTileset_Embedded_ThrowsNotSupported()
+    public async Task LoadAsync_ImageCollectionTilesetWithoutImages_Embedded_ThrowsNotSupported()
     {
         var mapPath = WriteFile("map.tmj", MapWithImageCollectionTilesetJson());
 
         var act = () => new TmjLoader().LoadAsync(mapPath);
 
         await act.Should().ThrowAsync<NotSupportedException>()
-            .WithMessage("*image-collection*");
+            .WithMessage("*per-tile images*");
     }
 
     [Fact]
-    public async Task LoadAsync_ImageCollectionTileset_External_ThrowsNotSupported()
+    public async Task LoadAsync_ImageCollectionTilesetWithoutImages_External_ThrowsNotSupported()
     {
         WriteFile("collection.tsj", """{"columns":0,"tilewidth":16,"tileheight":16,"tilecount":2,"tiles":[{"id":0},{"id":1}]}""");
         var mapPath = WriteFile("map.tmj", ExternalTilesetMapJson("collection.tsj"));
@@ -1955,7 +1955,45 @@ public sealed class TmjLoaderTests : IDisposable
         var act = () => new TmjLoader().LoadAsync(mapPath);
 
         await act.Should().ThrowAsync<NotSupportedException>()
-            .WithMessage("*image-collection*");
+            .WithMessage("*per-tile images*");
+    }
+
+    [Fact]
+    public async Task LoadAsync_ImageCollectionTileset_Embedded_LoadsTileImagesKeyedByGid()
+    {
+        var mapPath = WriteFile("map.tmj", MapWithImageCollectionTilesetWithImagesJson());
+
+        var tilemap = await new TmjLoader().LoadAsync(mapPath);
+
+        var tileset = tilemap.Tilesets.Should().ContainSingle().Subject;
+        tileset.IsImageCollection.Should().BeTrue();
+        tileset.ImagePath.Should().BeEmpty();
+        tileset.TileImages.Keys.Should().BeEquivalentTo([1, 2]);
+        tileset.TileImages[1].Width.Should().Be(16);
+        tileset.TileImages[2].Height.Should().Be(32);
+        Path.GetFileName(tileset.TileImages[2].Path).Should().Be("tree.png");
+        Path.IsPathRooted(tileset.TileImages[1].Path).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task LoadAsync_ImageCollectionTileset_External_ResolvesImagesRelativeToTilesetFile()
+    {
+        Directory.CreateDirectory(Path.Combine(_tempDir, "sets"));
+        WriteFile(Path.Combine("sets", "props.tsj"),
+            """{"columns":0,"tilewidth":16,"tileheight":32,"tilecount":1,"tiles":[{"id":0,"image":"art/rock.png","imagewidth":16,"imageheight":32}]}""");
+        var mapPath = WriteFile("map.tmj", ExternalTilesetMapJson(Path.Combine("sets", "props.tsj").Replace('\\', '/')));
+
+        var tilemap = await new TmjLoader().LoadAsync(mapPath);
+
+        var image = tilemap.Tilesets[0].TileImages[1];
+        image.Path.Should().Be(Path.GetFullPath(Path.Combine(_tempDir, "sets", "art", "rock.png")));
+    }
+
+    [Fact]
+    public void Tileset_IsImageCollection_FalseForSheetTilesets()
+    {
+        new Tileset { ImagePath = "sheet.png", Columns = 4 }.IsImageCollection.Should().BeFalse();
+        new Tileset().IsImageCollection.Should().BeFalse();
     }
 
     #endregion
@@ -2779,6 +2817,17 @@ public sealed class TmjLoaderTests : IDisposable
                 }]
             }],
             "tilesets": [{"firstgid":1,"image":"t.png","tilewidth":16,"tileheight":16,"columns":1,"tilecount":1}]
+        }
+        """;
+
+    private static string MapWithImageCollectionTilesetWithImagesJson() => """
+        {
+            "width": 1, "height": 1, "tilewidth": 16, "tileheight": 16,
+            "layers": [{ "name": "Ground", "type": "tilelayer", "width": 1, "height": 1, "data": [1],
+                         "visible": true, "opacity": 1.0 }],
+            "tilesets": [{"firstgid":1,"tilewidth":16,"tileheight":32,"columns":0,"tilecount":2,
+                          "tiles":[{"id":0,"image":"rock.png","imagewidth":16,"imageheight":16},
+                                   {"id":1,"image":"tree.png","imagewidth":16,"imageheight":32}]}]
         }
         """;
 

@@ -265,6 +265,15 @@ internal class TmjTileDefinition
 
     [JsonPropertyName("animation")]
     public List<TmjAnimationFrame>? Animation { get; set; }
+
+    [JsonPropertyName("image")]
+    public string? Image { get; set; }
+
+    [JsonPropertyName("imagewidth")]
+    public int ImageWidth { get; set; }
+
+    [JsonPropertyName("imageheight")]
+    public int ImageHeight { get; set; }
 }
 
 internal class TmjAnimationFrame

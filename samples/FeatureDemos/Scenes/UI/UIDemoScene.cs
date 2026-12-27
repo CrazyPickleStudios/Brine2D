@@ -66,7 +66,6 @@ public class UIDemoScene : DemoSceneBase
         BuildTabContainer();
         BuildStatusBar();
 
-        _inputLayerManager.RegisterLayer(_canvas);
         return Task.CompletedTask;
     }
 
@@ -791,20 +790,12 @@ public class UIDemoScene : DemoSceneBase
                 MathF.Cos(_worldAngle) * WorldOrbitRadius,
                 MathF.Sin(_worldAngle) * WorldOrbitRadius);
         }
-
-        _canvas.Update(dt);
     }
 
     protected override void OnRender(GameTime gameTime)
     {
         // Draw the "world space" orbit backdrop on the world-labels tab panel
         DrawOrbitBackdrop();
-    }
-
-    protected override void OnRenderUI(GameTime gameTime)
-    {
-        // UI draws in the UI phase: not post-processed, and rasterized at native window resolution
-        _canvas.Render(Renderer);
     }
 
     private void DrawOrbitBackdrop()
@@ -821,7 +812,6 @@ public class UIDemoScene : DemoSceneBase
 
     protected override Task OnUnloadAsync(CancellationToken cancellationToken)
     {
-        _inputLayerManager.UnregisterLayer(_canvas);
         _canvas.RemoveWorldComponent(_worldLabel!);
         return base.OnUnloadAsync(cancellationToken);
     }

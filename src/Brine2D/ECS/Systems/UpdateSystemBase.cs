@@ -38,6 +38,11 @@ public abstract class UpdateSystemBase : IUpdateSystem, IDisposable
     public bool IsEnabled { get; set; } = true;
 
     /// <summary>
+    /// Whether this system keeps running while the world is paused. Override to return <c>true</c>.
+    /// </summary>
+    public virtual bool RunsWhenPaused => false;
+
+    /// <summary>
     /// Execution order for this system. Override to customize.
     /// Default is <see cref="SystemUpdateOrder.Update"/> (0).
     /// </summary>

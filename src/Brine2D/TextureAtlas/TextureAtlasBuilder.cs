@@ -83,12 +83,21 @@ public sealed class TextureAtlasBuilder : ITextureAtlasBuilder
 
         foreach (var file in files)
         {
-            var name = Path.GetFileNameWithoutExtension(file);
-            _textures.Add(new TextureEntry(file, name));
+            _textures.Add(new TextureEntry(file, GetFolderRegionName(folderPath, file)));
         }
 
         _logger.LogInformation("Added {Count} textures from folder '{FolderPath}'", files.Length, folderPath);
         return this;
+    }
+
+    /// <summary>
+    /// Region name for a file added through <see cref="AddFolder"/>: its path relative to the folder, without
+    /// extension, using '/' separators (for example <c>enemies/slime</c>). Files in the folder root keep their bare name.
+    /// </summary>
+    internal static string GetFolderRegionName(string folderPath, string filePath)
+    {
+        var relative = Path.GetRelativePath(folderPath, filePath);
+        return Path.ChangeExtension(relative, null).Replace('\\', '/');
     }
 
     public ITextureAtlasBuilder WithMaxSize(int maxWidth, int maxHeight)

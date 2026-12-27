@@ -142,11 +142,12 @@ public class TmjLoader : ITilemapLoader
 
     private static Tileset BuildTileset(TmjTileset tmjTileset, string baseDirectory)
     {
-        if (string.IsNullOrEmpty(tmjTileset.Image) && tmjTileset.Columns == 0)
+        var hasTileImages = tmjTileset.Tiles?.Any(t => !string.IsNullOrEmpty(t.Image)) == true;
+
+        if (string.IsNullOrEmpty(tmjTileset.Image) && tmjTileset.Columns == 0 && !hasTileImages)
             throw new NotSupportedException(
-                $"Tileset with firstgid={tmjTileset.FirstGid} is an image-collection tileset " +
-                "(separate image per tile). Only single-image tilesets are supported. " +
-                "In Tiled, open the tileset and use Tileset > Convert Tileset to convert it to a single image.");
+                $"Tileset with firstgid={tmjTileset.FirstGid} has neither a tileset image nor per-tile images, " +
+                "so there is nothing to draw. Check that the tileset in Tiled references an image or contains tile images.");
 
         var tileset = new Tileset
         {
@@ -199,6 +200,14 @@ public class TmjLoader : ITilemapLoader
             }
 
             tileset.TileProperties[tileId] = props;
+
+            if (!string.IsNullOrEmpty(tmjTile.Image))
+            {
+                tileset.TileImages[tileId] = new TileImage(
+                    Path.GetFullPath(Path.Combine(baseDirectory, tmjTile.Image)),
+                    tmjTile.ImageWidth,
+                    tmjTile.ImageHeight);
+            }
 
             if (tmjTile.Animation != null && tmjTile.Animation.Count > 0)
             {

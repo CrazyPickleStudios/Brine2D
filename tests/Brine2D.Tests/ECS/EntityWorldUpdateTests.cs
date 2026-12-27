@@ -182,6 +182,122 @@ public class EntityWorldUpdateTests : TestBase
         Assert.Contains("SelfRemoving", log);
     }
 
+    private static readonly GameTime Tick = new(TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1.0 / 60));
+
+    [Fact]
+    public void Update_WhenPaused_SkipsSystemsAndBehaviors()
+    {
+        var world = CreateTestWorld();
+        var log = new List<string>();
+        world.AddSystem<EarlyUpdateSystem>();
+        world.Flush();
+        world.GetUpdateSystem<EarlyUpdateSystem>()!.Log = log;
+        var entity = world.CreateEntity("Test");
+        entity.AddBehavior<UpdateTestBehavior>();
+        world.Flush();
+        entity.GetBehavior<UpdateTestBehavior>()!.Log = log;
+
+        world.IsPaused = true;
+        world.Update(Tick);
+
+        Assert.Empty(log);
+    }
+
+    [Fact]
+    public void Update_WhenPaused_RunsSystemAndBehaviorThatOptIn()
+    {
+        var world = CreateTestWorld();
+        var log = new List<string>();
+        world.AddSystem<PausedRunningSystem>();
+        world.Flush();
+        world.GetUpdateSystem<PausedRunningSystem>()!.Log = log;
+        var entity = world.CreateEntity("Test");
+        entity.AddBehavior<PausedRunningBehavior>();
+        world.Flush();
+        entity.GetBehavior<PausedRunningBehavior>()!.Log = log;
+
+        world.IsPaused = true;
+        world.Update(Tick);
+
+        Assert.Equal(["PausedSystem", "PausedBehavior"], log);
+    }
+
+    [Fact]
+    public void Update_AfterUnpause_RunsAgainAndKeepsAlreadyDisabledSystemsDisabled()
+    {
+        var world = CreateTestWorld();
+        var log = new List<string>();
+        world.AddSystem<EarlyUpdateSystem>();
+        world.AddSystem<LateUpdateSystem>();
+        world.Flush();
+        world.GetUpdateSystem<EarlyUpdateSystem>()!.Log = log;
+        var late = world.GetUpdateSystem<LateUpdateSystem>()!;
+        late.Log = log;
+        late.IsEnabled = false;
+
+        world.IsPaused = true;
+        world.Update(Tick);
+        world.IsPaused = false;
+        world.Update(Tick);
+
+        Assert.Equal(["EarlyUpdate"], log);
+        Assert.False(late.IsEnabled);
+    }
+
+    [Fact]
+    public void Pause_DoesNotChangeSystemOrBehaviorEnabledState()
+    {
+        var world = CreateTestWorld();
+        world.AddSystem<EarlyUpdateSystem>();
+        world.Flush();
+        var entity = world.CreateEntity("Test");
+        entity.AddBehavior<UpdateTestBehavior>();
+        world.Flush();
+
+        world.IsPaused = true;
+        world.Update(Tick);
+
+        Assert.True(world.GetUpdateSystem<EarlyUpdateSystem>()!.IsEnabled);
+        Assert.True(entity.GetBehavior<UpdateTestBehavior>()!.IsEnabled);
+    }
+
+    [Fact]
+    public void Update_WhenPaused_StillAppliesDeferredEntityOperations()
+    {
+        var world = CreateTestWorld();
+        var entity = world.CreateEntity("Doomed");
+        world.Flush();
+
+        world.IsPaused = true;
+        entity.Destroy();
+        world.Update(Tick);
+
+        Assert.Null(world.GetEntityByName("Doomed"));
+    }
+
+    [Fact]
+    public void IsPaused_DefaultsToFalse()
+    {
+        Assert.False(CreateTestWorld().IsPaused);
+    }
+
+    private class PausedRunningSystem : IUpdateSystem
+    {
+        public bool IsEnabled { get; set; } = true;
+        public bool RunsWhenPaused => true;
+        public List<string>? Log { get; set; }
+
+        public void Update(IEntityWorld world, GameTime gameTime) => Log?.Add("PausedSystem");
+    }
+
+    private class PausedRunningBehavior : Behavior
+    {
+        public List<string>? Log { get; set; }
+        public override bool RunsWhenPaused => true;
+
+        public override void Update(GameTime gameTime) => Log?.Add("PausedBehavior");
+    }
+
     private class EarlyUpdateSystem : IUpdateSystem
     {
         public bool IsEnabled { get; set; } = true;
