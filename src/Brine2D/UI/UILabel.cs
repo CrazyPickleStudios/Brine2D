@@ -154,28 +154,11 @@ public class UILabel : IUIComponent, IAnchoredUIComponent
 
     private void RenderInBox(IRenderer renderer)
     {
-        float blockWidth = MaxWidth > 0f ? MathF.Min(MaxWidth, _size.X) : _size.X;
+        float blockWidth = UITextLayout.BlockWidth(MaxWidth, _size.X);
         var options = CreateOptions(blockWidth > 0f ? blockWidth : null, TextAlignment);
-        var textSize = renderer.MeasureText(Text, options);
+        var origin = UITextLayout.PlaceInBox(renderer, options, Text, Position, _size, blockWidth, TextAlignment, VerticalAlignment, CenterOnCapHeight);
 
-        if (blockWidth <= 0f)
-            blockWidth = textSize.X;
-
-        float x = Position.X + TextAlignment switch
-        {
-            TextAlignment.Center => (_size.X - blockWidth) / 2f,
-            TextAlignment.Right => _size.X - blockWidth,
-            _ => 0f
-        };
-
-        float y = VerticalAlignment switch
-        {
-            VerticalAlignment.Middle => UITextLayout.CenteredTop(renderer, options, Text, textSize, Position.Y + _size.Y / 2f, CenterOnCapHeight),
-            VerticalAlignment.Bottom => Position.Y + _size.Y - textSize.Y,
-            _ => Position.Y
-        };
-
-        renderer.DrawText(Text, MathF.Round(x), MathF.Round(y), options);
+        renderer.DrawText(Text, origin.X, origin.Y, options);
     }
 
     private TextRenderOptions CreateOptions(float? maxWidth, TextAlignment horizontalAlign)

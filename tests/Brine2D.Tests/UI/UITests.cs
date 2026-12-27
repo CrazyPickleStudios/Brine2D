@@ -7,6 +7,7 @@ using Brine2D.UI;
 using FluentAssertions;
 using NSubstitute;
 using System.Numerics;
+using static Brine2D.Tests.UI.UITests;
 
 namespace Brine2D.Tests.UI;
 
@@ -1378,16 +1379,16 @@ public class UITests
 
     #region UIButton — cap-height centring, text effects and icon
 
-    private static readonly TextMetrics TestMetrics = new(20f, 14f, 24f);
+    internal static readonly TextMetrics TestMetrics = new(20f, 14f, 24f);
 
-    private static IRenderer MakeMetricsRenderer(Vector2? measuredTextSize = null, TextMetrics? metrics = null)
+    internal static IRenderer MakeMetricsRenderer(Vector2? measuredTextSize = null, TextMetrics? metrics = null)
     {
         var renderer = MakeRenderer(measuredTextSize ?? new Vector2(20f, 24f));
         renderer.GetTextMetrics(default(TextRenderOptions)).ReturnsForAnyArgs(metrics ?? TestMetrics);
         return renderer;
     }
 
-    private static (float X, float Y, TextRenderOptions Options) SingleTextDraw(IRenderer renderer, string text)
+    internal static (float X, float Y, TextRenderOptions Options) SingleTextDraw(IRenderer renderer, string text)
     {
         var call = renderer.ReceivedCalls()
             .Single(c => c.GetMethodInfo().Name == "DrawText" && c.GetArguments()[0] is string s && s == text && c.GetArguments().Length == 4 && c.GetArguments()[3] is TextRenderOptions);
@@ -7087,6 +7088,232 @@ public class UIReviewFixTests
 
     #endregion
 
+    #region UIRichTextLabel — fixed box, cap-height centring and outline
+
+    private static UIRichTextLabel MakeBoxRichLabel(string text = "Hi") =>
+        new(text, new Vector2(100f, 100f)) { Size = new Vector2(200f, 50f) };
+
+    [Fact]
+    public void UIRichTextLabel_Render_WithoutSize_KeepsLegacyBehaviour()
+    {
+        var renderer = MakeRenderer(new Vector2(40f, 16f));
+        var label = new UIRichTextLabel("Hi", new Vector2(10f, 20f))
+        {
+            MaxHeight = 90f,
+            VerticalAlign = VerticalAlignment.Middle
+        };
+
+        label.Render(renderer);
+
+        var draw = SingleTextDraw(renderer, "Hi");
+        draw.X.Should().Be(10f);
+        draw.Y.Should().Be(20f);
+        draw.Options.MaxHeight.Should().Be(90f);
+        draw.Options.VerticalAlign.Should().Be(VerticalAlignment.Middle);
+        draw.Options.MaxWidth.Should().BeNull();
+        label.Size.Should().Be(new Vector2(40f, 16f));
+        label.AutoSize.Should().BeTrue();
+    }
+
+    [Fact]
+    public void UIRichTextLabel_SettingSize_FixesTheBoxAndKeepsItAcrossRenders()
+    {
+        var renderer = MakeRenderer(new Vector2(40f, 16f));
+        var label = MakeBoxRichLabel();
+
+        label.Render(renderer);
+
+        label.AutoSize.Should().BeFalse();
+        label.Size.Should().Be(new Vector2(200f, 50f));
+    }
+
+    [Fact]
+    public void UIRichTextLabel_AutoSizeSetBackToTrue_SizesFromTextAgain()
+    {
+        var renderer = MakeRenderer(new Vector2(40f, 16f));
+        var label = MakeBoxRichLabel();
+        label.AutoSize = true;
+
+        label.Render(renderer);
+
+        label.Size.Should().Be(new Vector2(40f, 16f));
+    }
+
+    [Fact]
+    public void UIRichTextLabel_AutoSizeSetToFalse_KeepsTheCurrentSizeAsTheBox()
+    {
+        var label = new UIRichTextLabel("Hi", Vector2.Zero);
+        label.Render(MakeRenderer(new Vector2(40f, 16f)));
+
+        label.AutoSize = false;
+        label.Render(MakeRenderer(new Vector2(90f, 16f)));
+
+        label.Size.Should().Be(new Vector2(40f, 16f));
+    }
+
+    [Fact]
+    public void UIRichTextLabel_Render_FixedBox_ContainsUsesTheBox()
+    {
+        var label = MakeBoxRichLabel();
+
+        label.Contains(new Vector2(290f, 140f)).Should().BeTrue();
+        label.Contains(new Vector2(310f, 140f)).Should().BeFalse();
+    }
+
+    [Fact]
+    public void UIRichTextLabel_Render_CenteredBoth_UsesBoxWidthAndCentresOnCapHeight()
+    {
+        var renderer = MakeMetricsRenderer(new Vector2(40f, 24f));
+        var label = MakeBoxRichLabel();
+        label.HorizontalAlign = TextAlignment.Center;
+        label.VerticalAlign = VerticalAlignment.Middle;
+
+        label.Render(renderer);
+
+        var draw = SingleTextDraw(renderer, "Hi");
+        draw.X.Should().Be(100f);
+        draw.Options.HorizontalAlign.Should().Be(TextAlignment.Center);
+        draw.Options.MaxWidth.Should().Be(200f);
+        draw.Options.ParseMarkup.Should().BeTrue();
+        // centerY = 125; top = 125 - ascent 20 + cap 14 / 2 = 112
+        draw.Y.Should().BeApproximately(112f, 0.5f);
+    }
+
+    [Fact]
+    public void UIRichTextLabel_Render_MiddleWithCapHeightOff_CentresLineBox()
+    {
+        var renderer = MakeMetricsRenderer(new Vector2(40f, 24f));
+        var label = MakeBoxRichLabel();
+        label.VerticalAlign = VerticalAlignment.Middle;
+        label.CenterOnCapHeight = false;
+
+        label.Render(renderer);
+
+        SingleTextDraw(renderer, "Hi").Y.Should().BeApproximately(113f, 0.5f);
+    }
+
+    [Fact]
+    public void UIRichTextLabel_Render_MiddleWithMultilineText_CentresLineBox()
+    {
+        var renderer = MakeMetricsRenderer(new Vector2(40f, 48f));
+        var label = MakeBoxRichLabel("A\nB");
+        label.VerticalAlign = VerticalAlignment.Middle;
+
+        label.Render(renderer);
+
+        SingleTextDraw(renderer, "A\nB").Y.Should().BeApproximately(101f, 0.5f);
+    }
+
+    [Fact]
+    public void UIRichTextLabel_Render_MiddleWithRendererWithoutMetrics_CentresLineBox()
+    {
+        var renderer = MakeRenderer(new Vector2(40f, 16f));
+        var label = MakeBoxRichLabel();
+        label.VerticalAlign = VerticalAlignment.Middle;
+
+        label.Render(renderer);
+
+        SingleTextDraw(renderer, "Hi").Y.Should().BeApproximately(117f, 0.5f);
+    }
+
+    [Fact]
+    public void UIRichTextLabel_Render_BottomAligned_PlacesTextAtTheBottomEdge()
+    {
+        var renderer = MakeMetricsRenderer(new Vector2(40f, 24f));
+        var label = MakeBoxRichLabel();
+        label.VerticalAlign = VerticalAlignment.Bottom;
+
+        label.Render(renderer);
+
+        SingleTextDraw(renderer, "Hi").Y.Should().BeApproximately(126f, 0.5f);
+    }
+
+    [Theory]
+    [InlineData(TextAlignment.Left, 100f)]
+    [InlineData(TextAlignment.Center, 150f)]
+    [InlineData(TextAlignment.Right, 200f)]
+    public void UIRichTextLabel_Render_MaxWidthNarrowerThanBox_PlacesTheTextBlockInTheBox(TextAlignment alignment, float expectedX)
+    {
+        var renderer = MakeMetricsRenderer(new Vector2(40f, 24f));
+        var label = MakeBoxRichLabel();
+        label.MaxWidth = 100f;
+        label.HorizontalAlign = alignment;
+
+        label.Render(renderer);
+
+        var draw = SingleTextDraw(renderer, "Hi");
+        draw.X.Should().Be(expectedX);
+        draw.Options.MaxWidth.Should().Be(100f);
+    }
+
+    [Fact]
+    public void UIRichTextLabel_Render_MaxWidthWiderThanBox_WrapsAtTheBox()
+    {
+        var renderer = MakeMetricsRenderer(new Vector2(40f, 24f));
+        var label = MakeBoxRichLabel();
+        label.MaxWidth = 500f;
+
+        label.Render(renderer);
+
+        SingleTextDraw(renderer, "Hi").Options.MaxWidth.Should().Be(200f);
+    }
+
+    [Fact]
+    public void UIRichTextLabel_Render_FixedBox_IgnoresMaxHeight()
+    {
+        var renderer = MakeMetricsRenderer(new Vector2(40f, 24f));
+        var label = MakeBoxRichLabel();
+        label.MaxHeight = 10f;
+        label.VerticalAlign = VerticalAlignment.Bottom;
+
+        label.Render(renderer);
+
+        var draw = SingleTextDraw(renderer, "Hi");
+        draw.Options.MaxHeight.Should().BeNull();
+        draw.Options.VerticalAlign.Should().Be(VerticalAlignment.Top);
+        draw.Y.Should().BeApproximately(126f, 0.5f);
+    }
+
+    [Fact]
+    public void UIRichTextLabel_Render_ForwardsOutlineAndShadow()
+    {
+        var renderer = MakeRenderer(new Vector2(40f, 16f));
+        var label = new UIRichTextLabel("Hi", Vector2.Zero)
+        {
+            OutlineThickness = 2f,
+            OutlineColor = Color.Red,
+            ShadowOffset = new Vector2(1f, 3f),
+            ShadowColor = Color.Blue
+        };
+
+        label.Render(renderer);
+
+        var options = SingleTextDraw(renderer, "Hi").Options;
+        options.OutlineThickness.Should().Be(2f);
+        options.OutlineColor.Should().Be(Color.Red);
+        options.ShadowOffset.Should().Be(new Vector2(1f, 3f));
+        options.ShadowColor.Should().Be(Color.Blue);
+    }
+
+    [Fact]
+    public void UIRichTextLabel_Render_FixedBox_ForwardsOutlineAndMarkupOptions()
+    {
+        var renderer = MakeRenderer(new Vector2(40f, 16f));
+        var parser = Substitute.For<IMarkupParser>();
+        var label = MakeBoxRichLabel();
+        label.OutlineThickness = 1.5f;
+        label.MarkupParser = parser;
+
+        label.Render(renderer);
+
+        var options = SingleTextDraw(renderer, "Hi").Options;
+        options.OutlineThickness.Should().Be(1.5f);
+        options.ParseMarkup.Should().BeTrue();
+        options.MarkupParser.Should().BeSameAs(parser);
+    }
+
+    #endregion
+
     #region UIWorldLabel
 
     [Fact]
@@ -7148,6 +7375,121 @@ public class UIReviewFixTests
         };
         label.Contains(new Vector2(110, 110)).Should().BeTrue();
         label.Contains(new Vector2(50, 50)).Should().BeFalse();
+    }
+
+    [Fact]
+    public void UIWorldLabel_Render_LeftAligned_DrawsAtThePointAndForwardsDefaults()
+    {
+        var renderer = MakeRenderer(new Vector2(40f, 16f));
+        var label = new UIWorldLabel { Text = "Hi", Position = new Vector2(100f, 100f) };
+
+        label.Render(renderer);
+
+        var draw = SingleTextDraw(renderer, "Hi");
+        draw.X.Should().Be(100f);
+        draw.Y.Should().Be(100f);
+        draw.Options.HorizontalAlign.Should().Be(TextAlignment.Left);
+        draw.Options.MaxWidth.Should().BeNull();
+        draw.Options.OutlineThickness.Should().Be(0f);
+        draw.Options.ShadowOffset.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(TextAlignment.Center, 80f)]
+    [InlineData(TextAlignment.Right, 60f)]
+    public void UIWorldLabel_Render_Aligned_PlacesTheTextRelativeToThePoint(TextAlignment alignment, float expectedX)
+    {
+        var renderer = MakeRenderer(new Vector2(40f, 16f));
+        var label = new UIWorldLabel { Text = "Hi", Position = new Vector2(100f, 100f), Alignment = alignment };
+
+        label.Render(renderer);
+
+        var draw = SingleTextDraw(renderer, "Hi");
+        draw.X.Should().Be(expectedX);
+        draw.Y.Should().Be(100f);
+        draw.Options.HorizontalAlign.Should().Be(alignment);
+    }
+
+    [Fact]
+    public void UIWorldLabel_Render_CenteredWithOddWidth_RoundsTheDrawOrigin()
+    {
+        var renderer = MakeRenderer(new Vector2(41f, 16f));
+        var label = new UIWorldLabel { Text = "Hi", Position = new Vector2(100f, 100f), Alignment = TextAlignment.Center };
+
+        label.Render(renderer);
+
+        SingleTextDraw(renderer, "Hi").X.Should().Be(MathF.Round(79.5f));
+    }
+
+    [Theory]
+    [InlineData(TextAlignment.Left, 100f)]
+    [InlineData(TextAlignment.Center, 50f)]
+    [InlineData(TextAlignment.Right, 0f)]
+    public void UIWorldLabel_Render_WithMaxWidth_PlacesTheWrapBlockOnThePoint(TextAlignment alignment, float expectedX)
+    {
+        var renderer = MakeRenderer(new Vector2(40f, 32f));
+        var label = new UIWorldLabel { Text = "Hi", Position = new Vector2(100f, 100f), MaxWidth = 100f, Alignment = alignment };
+
+        label.Render(renderer);
+
+        var draw = SingleTextDraw(renderer, "Hi");
+        draw.X.Should().Be(expectedX);
+        draw.Options.MaxWidth.Should().Be(100f);
+    }
+
+    [Theory]
+    [InlineData(TextAlignment.Left, 100f, 140f)]
+    [InlineData(TextAlignment.Center, 80f, 120f)]
+    [InlineData(TextAlignment.Right, 60f, 100f)]
+    public void UIWorldLabel_Contains_FollowsTheAlignedBounds(TextAlignment alignment, float left, float right)
+    {
+        var renderer = MakeRenderer(new Vector2(40f, 16f));
+        var label = new UIWorldLabel { Text = "Hi", Position = new Vector2(100f, 100f), Alignment = alignment };
+        label.Render(renderer);
+
+        label.Contains(new Vector2(left + 1f, 108f)).Should().BeTrue();
+        label.Contains(new Vector2(right - 1f, 108f)).Should().BeTrue();
+        label.Contains(new Vector2(left - 1f, 108f)).Should().BeFalse();
+        label.Contains(new Vector2(right + 1f, 108f)).Should().BeFalse();
+    }
+
+    [Fact]
+    public void UIWorldLabel_Render_CenteredWithBackground_FollowsTheInk()
+    {
+        var renderer = MakeRenderer(new Vector2(40f, 16f));
+        var label = new UIWorldLabel
+        {
+            Text = "Hi",
+            Position = new Vector2(100f, 100f),
+            Alignment = TextAlignment.Center,
+            BackgroundPadding = 4f
+        };
+
+        label.Render(renderer);
+
+        renderer.Received(1).DrawRectangleFilled(76f, 96f, 48f, 24f, label.BackgroundColor);
+    }
+
+    [Fact]
+    public void UIWorldLabel_Render_ForwardsOutlineAndShadow()
+    {
+        var renderer = MakeRenderer(new Vector2(40f, 16f));
+        var label = new UIWorldLabel
+        {
+            Text = "Hi",
+            OutlineThickness = 2f,
+            OutlineColor = Color.Red,
+            ShadowOffset = new Vector2(1f, 3f),
+            ShadowColor = Color.Blue
+        };
+
+        label.Render(renderer);
+
+        var options = SingleTextDraw(renderer, "Hi").Options;
+        options.OutlineThickness.Should().Be(2f);
+        options.OutlineColor.Should().Be(Color.Red);
+        options.ShadowOffset.Should().Be(new Vector2(1f, 3f));
+        options.ShadowColor.Should().Be(Color.Blue);
     }
 
     [Fact]

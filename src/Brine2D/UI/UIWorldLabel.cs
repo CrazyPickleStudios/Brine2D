@@ -14,7 +14,8 @@ namespace Brine2D.UI;
 /// to the world-space anchor point (e.g. the entity's position). The canvas converts
 /// this to screen coordinates using <see cref="UICanvas.WorldCamera"/> before rendering.
 /// Use <see cref="ScreenOffset"/> to nudge the label relative to its projected point
-/// (e.g. <c>new Vector2(-Size.X / 2, -40)</c> to centre it 40 px above).
+/// (e.g. <c>new Vector2(0, -40)</c> with <see cref="Alignment"/> set to <see cref="TextAlignment.Center"/>
+/// to centre it 40 px above).
 /// </remarks>
 public class UIWorldLabel : IUIWorldComponent
 {
@@ -51,6 +52,27 @@ public class UIWorldLabel : IUIWorldComponent
     public float MaxWidth { get; set; } = 0f;
 
     /// <summary>
+    /// Where the text sits relative to the projected point. <see cref="TextAlignment.Left"/> (the default)
+    /// starts the text at the point, <see cref="TextAlignment.Center"/> centres it on the point and
+    /// <see cref="TextAlignment.Right"/> ends it at the point, so a name tag needs no hand-measured
+    /// <see cref="ScreenOffset"/> to sit centred over an entity. Lines of wrapped text align the same way
+    /// within <see cref="MaxWidth"/>.
+    /// </summary>
+    public TextAlignment Alignment { get; set; } = TextAlignment.Left;
+
+    /// <summary>Outline thickness in pixels. 0 disables the outline.</summary>
+    public float OutlineThickness { get; set; }
+
+    /// <summary>Outline colour. Only used when <see cref="OutlineThickness"/> is greater than 0.</summary>
+    public Color OutlineColor { get; set; } = Color.Black;
+
+    /// <summary>Drop-shadow offset in pixels. Null disables the shadow.</summary>
+    public Vector2? ShadowOffset { get; set; }
+
+    /// <summary>Drop-shadow colour. Only used when <see cref="ShadowOffset"/> is non-null.</summary>
+    public Color ShadowColor { get; set; } = new Color(0, 0, 0, 128);
+
+    /// <summary>
     /// Optional background padding around the text. When &gt; 0, a filled
     /// rectangle is drawn behind the text using <see cref="BackgroundColor"/>.
     /// </summary>
@@ -77,14 +99,19 @@ public class UIWorldLabel : IUIWorldComponent
         {
             Color = TextColor,
             Font = Font,
-            MaxWidth = MaxWidth > 0f ? MaxWidth : (float?)null
+            MaxWidth = MaxWidth > 0f ? MaxWidth : (float?)null,
+            HorizontalAlign = Alignment,
+            OutlineThickness = OutlineThickness,
+            OutlineColor = OutlineColor,
+            ShadowOffset = ShadowOffset,
+            ShadowColor = ShadowColor
         };
 
         Size = renderer.MeasureText(Text, options);
 
         if (BackgroundPadding > 0f)
         {
-            var bgX = Position.X - BackgroundPadding;
+            var bgX = InkLeft - BackgroundPadding;
             var bgY = Position.Y - BackgroundPadding;
             var bgW = Size.X + BackgroundPadding * 2f;
             var bgH = Size.Y + BackgroundPadding * 2f;
@@ -94,12 +121,33 @@ public class UIWorldLabel : IUIWorldComponent
                 renderer.DrawRectangleOutline(bgX, bgY, bgW, bgH, BorderColor.Value, BorderThickness);
         }
 
-        renderer.DrawText(Text, Position.X, Position.Y, options);
+        renderer.DrawText(Text, DrawLeft, Position.Y, options);
     }
 
     public bool Contains(Vector2 screenPosition)
     {
-        return screenPosition.X >= Position.X && screenPosition.X <= Position.X + Size.X &&
+        var left = InkLeft;
+        return screenPosition.X >= left && screenPosition.X <= left + Size.X &&
                screenPosition.Y >= Position.Y && screenPosition.Y <= Position.Y + Size.Y;
+    }
+
+    private float InkLeft => Position.X + Alignment switch
+    {
+        TextAlignment.Center => -Size.X / 2f,
+        TextAlignment.Right => -Size.X,
+        _ => 0f
+    };
+
+    private float DrawLeft
+    {
+        get
+        {
+            if (Alignment == TextAlignment.Left)
+                return Position.X;
+
+            // Wrapped lines align inside the MaxWidth block, so that block is what is placed on the point.
+            var block = MaxWidth > 0f ? MathF.Max(MaxWidth, Size.X) : Size.X;
+            return MathF.Round(Position.X - (Alignment == TextAlignment.Center ? block / 2f : block));
+        }
     }
 }

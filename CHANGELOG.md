@@ -5,6 +5,26 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [2.0.0-rc.4] - 2026
+
+### Added
+
+- **`UIRichTextLabel` box alignment.** Setting `Size` makes the label a fixed box, and `HorizontalAlign` and
+  `VerticalAlign` align the markup text inside it without needing `MaxWidth` or `MaxHeight`. Text wraps at
+  `MaxWidth`, or at the box width when `MaxWidth` is 0, and is never clipped (`MaxHeight` is ignored in a
+  fixed box). Vertical centring uses the capitals like `UILabel`; set `CenterOnCapHeight = false` for the line
+  box, which is also the better choice when inline markup changes the text size. A label whose `Size` is
+  never set behaves exactly as before. `AutoSize` reports and switches the mode.
+- **`UIRichTextLabel` text effects.** `OutlineThickness` and `OutlineColor` join the existing
+  `ShadowOffset` and `ShadowColor`.
+- **`UIWorldLabel.Alignment`.** `Center` centres the text on the projected point and `Right` ends it there,
+  so a name tag no longer needs a hand-measured `ScreenOffset`. The background, border and `Contains`
+  follow the aligned text, and wrapped text places its `MaxWidth` block on the point. The default, `Left`,
+  is unchanged.
+- **`UIWorldLabel` text effects.** `OutlineThickness`, `OutlineColor`, `ShadowOffset` and `ShadowColor`.
+
+---
+
 ## [2.0.0-rc.3] - 2026
 
 ### Added
