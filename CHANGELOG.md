@@ -5,7 +5,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
-## [2.0.0] - 2026
+## [2.0.0-rc.1] - 2026
+
+Release candidate for 2.0.0. Everything below ships in 2.0.0.
 
 ### Breaking changes
 
