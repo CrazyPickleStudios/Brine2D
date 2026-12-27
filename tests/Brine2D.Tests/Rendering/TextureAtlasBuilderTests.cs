@@ -112,6 +112,45 @@ public class TextureAtlasBuilderTests : IDisposable
     }
 
     [Fact]
+    public async Task BuildAsync_RegionsCanBeFoundByTheirSourcePath()
+    {
+        var path = WriteSolidPng(Path.Combine("sprites", "enemies", "slime.png"), 0xFFFF0000);
+        var builder = CreateBuilder(CreateCapturingContext(new AtlasCapture()), new TextureAtlasOptions { Padding = 0 });
+
+        var collection = await builder.AddTexture(path).BuildAsync();
+
+        var byName = collection.GetRegion("slime");
+        Assert.Equal(byName.SourceRect, collection.GetRegion(path).SourceRect);
+        Assert.Equal(byName.SourceRect, collection.GetRegion(path.Replace('\\', '/')).SourceRect);
+        Assert.True(collection.ContainsRegion(path));
+        Assert.False(collection.ContainsRegion(path + "x"));
+        Assert.Single(collection.GetAllRegionNames());
+    }
+
+    [Fact]
+    public async Task BuildAsync_AddFolder_RegionsCanBeFoundByRelativePathConstant()
+    {
+        WriteSolidPng(Path.Combine("sprites", "hero.png"), 0xFF00FF00);
+        var folder = Path.Combine(_directory, "sprites");
+        var builder = CreateBuilder(CreateCapturingContext(new AtlasCapture()), new TextureAtlasOptions { Padding = 0 });
+
+        var collection = await builder.AddFolder(folder).BuildAsync();
+
+        var assetPath = (folder + "/hero.png").Replace('\\', '/');
+        Assert.True(collection.TryGetRegion(assetPath, out var region));
+        Assert.Equal(collection.GetRegion("hero").SourceRect, region!.SourceRect);
+    }
+
+    [Theory]
+    [InlineData("assets\\sprites\\hero.png", "assets/sprites/hero.png")]
+    [InlineData("./assets/hero.png", "assets/hero.png")]
+    [InlineData("assets/hero.png", "assets/hero.png")]
+    public void NormalizePath_UsesForwardSlashesAndDropsLeadingDot(string input, string expected)
+    {
+        Assert.Equal(expected, TextureAtlasCollection.NormalizePath(input));
+    }
+
+    [Fact]
     public async Task BuildAsync_TextureTallerThanMaxHeight_Throws()
     {
         var path = WriteSolidPng("tall.png", 0xFFFFFFFF, width: 4, height: 40);

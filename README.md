@@ -1475,12 +1475,12 @@ var (wx, wy) = tilemap.TileToWorld(tx, ty, layer);
 - `Microsoft.Extensions.Logging` structured logging
 - Engine options validated at `Build()` via `DataAnnotations`; bad config fails fast with a clear error
 - Unified asset loader: one service, all types, thread-safe cache
-- `AssetManifest`: typed, compile-time-safe asset declarations
+- `AssetManifest`: typed asset declarations with parallel preloading and progress (pair it with `Brine2D.Build` constants so a wrong path fails the build)
 - Startup-time dependency validation for registered scenes
 - Fallback scenes for graceful error recovery on load failures
 - `EntitySerializer`: reflection-based world/entity snapshot persistence, zero setup
 - `AotEntitySerializer` + `ComponentTypeRegistry`: AOT/trimming-friendly persistence with opt-in source-generated component registration
-- `Brine2D.Build`: optional NuGet package that generates compile-time asset path constants from your asset folders
+- `Brine2D.Build`: optional NuGet package that generates compile-time asset path constants (images, audio, fonts, Tiled maps, shaders) from your asset folders; the constants also work as texture-atlas region keys
 
 ---
 

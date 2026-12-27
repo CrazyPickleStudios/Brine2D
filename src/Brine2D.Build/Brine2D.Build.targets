@@ -51,10 +51,13 @@ var soundExts = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
     { ".wav", ".mp3", ".flac", ".aac" };
 var musicExts = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
     { ".ogg" };
+var dataExts = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+    { ".tmj", ".tsj", ".hlsl", ".spv" };
 
 bool IsKnownAsset(string ext) =>
     textureExts.Contains(ext) || fontExts.Contains(ext) ||
-    soundExts.Contains(ext)   || musicExts.Contains(ext);
+    soundExts.Contains(ext)   || musicExts.Contains(ext) ||
+    dataExts.Contains(ext);
 
 // Normalize root prefix (always forward-slashes, trailing slash)
 var normalizedRoot = AssetsFolder.Replace('\\', '/').TrimEnd('/');

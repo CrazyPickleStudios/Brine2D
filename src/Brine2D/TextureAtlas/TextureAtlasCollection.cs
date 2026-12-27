@@ -12,6 +12,7 @@ public sealed class TextureAtlasCollection : ITextureAtlasCollection
     private readonly ILogger<TextureAtlasCollection> _logger;
     private readonly List<ITextureAtlas> _atlases = new();
     private readonly Dictionary<string, AtlasRegion> _regionLookup = new();
+    private readonly Dictionary<string, string> _pathAliases = new(StringComparer.OrdinalIgnoreCase);
     private bool _disposed;
 
     public string Name { get; }
@@ -51,6 +52,25 @@ public sealed class TextureAtlasCollection : ITextureAtlasCollection
             atlas.Name, Name, _atlases.Count);
     }
 
+    /// <summary>
+    /// Lets a region also be found by the file path it was added from, so an asset path constant
+    /// works as a region key.
+    /// </summary>
+    internal void AddPathAlias(string path, string regionName)
+    {
+        if (_regionLookup.ContainsKey(regionName))
+            _pathAliases[NormalizePath(path)] = regionName;
+    }
+
+    internal static string NormalizePath(string path)
+    {
+        var normalized = path.Replace('\\', '/');
+        while (normalized.StartsWith("./", StringComparison.Ordinal))
+            normalized = normalized[2..];
+
+        return normalized;
+    }
+
     public IEnumerable<string> GetAllRegionNames()
     {
         return _regionLookup.Keys;
@@ -58,23 +78,29 @@ public sealed class TextureAtlasCollection : ITextureAtlasCollection
 
     public bool TryGetRegion(string name, out AtlasRegion? region)
     {
-        return _regionLookup.TryGetValue(name, out region);
+        if (_regionLookup.TryGetValue(name, out region))
+            return true;
+
+        if (_pathAliases.TryGetValue(NormalizePath(name), out var regionName))
+            return _regionLookup.TryGetValue(regionName, out region);
+
+        return false;
     }
 
     public AtlasRegion GetRegion(string name)
     {
-        if (!_regionLookup.TryGetValue(name, out var region))
+        if (!TryGetRegion(name, out var region))
         {
             throw new KeyNotFoundException(
                 $"Region '{name}' not found in atlas collection '{Name}' ({_atlases.Count} atlases, {TotalRegionCount} regions)");
         }
 
-        return region;
+        return region!;
     }
 
     public bool ContainsRegion(string name)
     {
-        return _regionLookup.ContainsKey(name);
+        return TryGetRegion(name, out _);
     }
 
     public IEnumerable<AtlasRegion> GetAllRegions()
@@ -93,6 +119,7 @@ public sealed class TextureAtlasCollection : ITextureAtlasCollection
 
         _atlases.Clear();
         _regionLookup.Clear();
+        _pathAliases.Clear();
         _disposed = true;
 
         _logger.LogDebug(

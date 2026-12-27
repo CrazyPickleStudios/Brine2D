@@ -168,8 +168,26 @@ protected override void OnEnter()
 | `.wav` `.mp3` `.flac` `.aac` | Sounds | `GetOrLoadSoundAsync` |
 | `.ogg` | Music | `GetOrLoadMusicAsync` |
 | `.ttf` `.otf` | Fonts | `GetOrLoadFontAsync(path, size)` |
+| `.tmj` `.tsj` | Tiled maps and tilesets | `ITilemapLoader.LoadAsync` |
+| `.hlsl` `.spv` | Shaders | shader loader |
 
 All other file types in the folder are silently ignored.
+
+---
+
+## Using the Constants with Texture Atlases
+
+Keep individual image files and let Brine2D pack them. An atlas finds a region by the path the image was added from, so the same constant works for a loose texture and for an atlas lookup (Brine2D 2.0 and later):
+
+```csharp
+var atlas = await atlasBuilder
+    .AddFolder("assets/sprites")        // or AddTexture(Assets.Sprites.Hero)
+    .BuildAsync();
+
+sprite.SetRegion(atlas.GetRegion(Assets.Sprites.Hero));
+```
+
+Region names from `AddFolder` are also available as short names relative to the folder (`hero`, `enemies/slime`).
 
 ---
 

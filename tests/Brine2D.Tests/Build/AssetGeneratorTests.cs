@@ -25,7 +25,10 @@ public sealed class AssetGeneratorFixture : IDisposable
             "images/logo.png",
             "v1.2/a.png",
             "assets.png",
-            "ui/font.ttf"
+            "ui/font.ttf",
+            "maps/level1.tmj",
+            "maps/terrain.tsj",
+            "shaders/sprite.hlsl"
         };
 
         foreach (var file in files)
@@ -161,5 +164,13 @@ public class AssetGeneratorTests : IClassFixture<AssetGeneratorFixture>
     public void UncontestedFiles_KeepPlainNames()
     {
         _fixture.Generated.Should().Contain("public const string Font = \"assets/ui/font.ttf\";");
+    }
+
+    [Fact]
+    public void TiledMapsTilesetsAndShaders_AreIncluded()
+    {
+        _fixture.Generated.Should().Contain("public const string Level1 = \"assets/maps/level1.tmj\";");
+        _fixture.Generated.Should().Contain("public const string Terrain = \"assets/maps/terrain.tsj\";");
+        _fixture.Generated.Should().Contain("public const string Sprite = \"assets/shaders/sprite.hlsl\";");
     }
 }

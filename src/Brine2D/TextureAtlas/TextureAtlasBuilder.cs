@@ -204,6 +204,9 @@ public sealed class TextureAtlasBuilder : ITextureAtlasBuilder
                     atlasIndex, atlasName, atlas.RegionCount, remainingTextures.Count);
             }
 
+            foreach (var entry in _textures)
+                collection.AddPathAlias(entry.Path, entry.Name);
+
             _logger.LogInformation(
                 "Successfully built atlas collection '{CollectionName}': {AtlasCount} atlases, {TotalRegions} total regions",
                 _atlasName, collection.Atlases.Count, collection.TotalRegionCount);

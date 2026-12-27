@@ -5,6 +5,15 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [2.0.0-rc.2] - 2026
+
+### Added
+
+- **Atlas regions can be found by their source path.** A texture atlas finds a region by the path the image was added from, as well as by its name, so a `Brine2D.Build` constant like `Assets.Sprites.Hero` works for a loose texture and for `atlas.GetRegion(...)`. Short names are unchanged.
+- **Brine2D.Build 1.2.0 generates constants for Tiled maps and tilesets (`.tmj`, `.tsj`) and shaders (`.hlsl`, `.spv`)** in addition to images, audio and fonts.
+
+---
+
 ## [2.0.0-rc.1] - 2026
 
 Release candidate for 2.0.0. Everything below ships in 2.0.0.
