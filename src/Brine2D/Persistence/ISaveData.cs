@@ -8,7 +8,10 @@ namespace Brine2D.Persistence;
 /// </summary>
 /// <remarks>
 /// Keys are used as file names, so they must not contain path separators or characters that are
-/// invalid in file names. Writes are atomic: a failed save never leaves a half-written file behind.
+/// invalid in file names. The rules are the Windows ones on every platform (so <c>&lt; &gt; : " | ? *</c>,
+/// control characters, trailing dots or spaces and reserved names such as <c>CON</c> are rejected), which
+/// keeps saves portable between operating systems. Writes are atomic: a failed save never leaves a
+/// half-written file behind.
 /// </remarks>
 public interface ISaveData
 {

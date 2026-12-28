@@ -122,6 +122,19 @@ public sealed class JsonSaveDataTests : IDisposable
     [InlineData("sub\\key")]
     [InlineData("bad:name")]
     [InlineData("trailing.")]
+    [InlineData("trailing ")]
+    [InlineData("what?")]
+    [InlineData("a|b")]
+    [InlineData("a*b")]
+    [InlineData("a<b")]
+    [InlineData("a>b")]
+    [InlineData("a\"b")]
+    [InlineData("tab\tkey")]
+    [InlineData("CON")]
+    [InlineData("nul")]
+    [InlineData("com1")]
+    [InlineData("LPT9")]
+    [InlineData("aux.backup")]
     public void InvalidKeys_Throw(string key)
     {
         var saves = CreateSaves();
@@ -130,6 +143,22 @@ public sealed class JsonSaveDataTests : IDisposable
         saves.Invoking(s => s.Exists(key)).Should().Throw<ArgumentException>();
         saves.Invoking(s => s.TryLoad<int>(key, out _)).Should().Throw<ArgumentException>();
         saves.Invoking(s => s.Delete(key)).Should().Throw<ArgumentException>();
+    }
+
+    [Theory]
+    [InlineData("highscores")]
+    [InlineData("console")]
+    [InlineData("com10")]
+    [InlineData("lpt0")]
+    [InlineData("auxiliary")]
+    [InlineData("slot 1")]
+    [InlineData("save-1_final.v2")]
+    public void ValidKeys_AreAccepted(string key)
+    {
+        var saves = CreateSaves();
+
+        saves.Invoking(s => s.Save(key, 1)).Should().NotThrow();
+        saves.Load(key, 0).Should().Be(1);
     }
 
     [Fact]

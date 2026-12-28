@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Buffers;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
 
@@ -10,6 +11,10 @@ namespace Brine2D.Persistence;
 public sealed class JsonSaveData : ISaveData
 {
     private const string Extension = ".json";
+
+    // The Windows set on every platform, so a save written on Linux or macOS can be copied to Windows.
+    private static readonly SearchValues<char> InvalidKeyChars = SearchValues.Create(
+        "<>:\"/\\|?*" + string.Concat(Enumerable.Range(0, 32).Select(i => (char)i)));
 
     private static readonly JsonSerializerOptions DefaultSerializerOptions = new()
     {
@@ -121,14 +126,32 @@ public sealed class JsonSaveData : ISaveData
 
         if (key is "." or ".." ||
             key.EndsWith('.') ||
-            key.AsSpan().IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 ||
-            key.Contains('/') ||
-            key.Contains('\\'))
+            key.EndsWith(' ') ||
+            key.AsSpan().IndexOfAny(InvalidKeyChars) >= 0 ||
+            IsReservedDeviceName(key))
         {
             throw new ArgumentException(
-                $"'{key}' is not a valid save key. Keys are used as file names and cannot contain path separators or invalid file name characters.",
+                $"'{key}' is not a valid save key. Keys are used as file names and cannot contain path separators or characters that are invalid in file names on any platform.",
                 nameof(key));
         }
+    }
+
+    // Windows treats a reserved name with any extension (CON.json) as a device, so the key is rejected everywhere.
+    private static bool IsReservedDeviceName(string key)
+    {
+        var dot = key.IndexOf('.');
+        var name = (dot < 0 ? key : key[..dot]).TrimEnd(' ');
+
+        if (name.Length == 3)
+            return name.Equals("CON", StringComparison.OrdinalIgnoreCase) ||
+                   name.Equals("PRN", StringComparison.OrdinalIgnoreCase) ||
+                   name.Equals("AUX", StringComparison.OrdinalIgnoreCase) ||
+                   name.Equals("NUL", StringComparison.OrdinalIgnoreCase);
+
+        return name.Length == 4 &&
+               (name.StartsWith("COM", StringComparison.OrdinalIgnoreCase) ||
+                name.StartsWith("LPT", StringComparison.OrdinalIgnoreCase)) &&
+               name[3] is >= '1' and <= '9';
     }
 
     private static void TryDelete(string path)

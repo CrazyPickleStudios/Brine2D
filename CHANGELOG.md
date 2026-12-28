@@ -5,6 +5,20 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [2.0.0-rc.6] - 2026
+
+### Fixed
+
+- **`JsonSaveData` accepted keys on Linux and macOS that are invalid on Windows.** Key validation used
+  `Path.GetInvalidFileNameChars()`, which only rejects `/` and the null character off Windows, so a key
+  such as `bad:name` saved fine on Linux and macOS and then failed when the save folder was copied to a
+  Windows machine. Keys are now validated against the Windows rules on every platform: `< > : " / \ | ? *`,
+  control characters, trailing dots or spaces, and reserved device names (`CON`, `PRN`, `AUX`, `NUL`,
+  `COM1` to `COM9`, `LPT1` to `LPT9`, with or without an extension). Saves are portable between operating
+  systems. This is what failed the CI test run on Linux and macOS.
+
+---
+
 ## [2.0.0-rc.5] - 2026
 
 ### Added
