@@ -9,7 +9,7 @@ namespace Brine2D.Integration.Tests.Hosting;
 
 /// <summary>
 /// Smoke tests for the full startup + hosting lifecycle in headless mode.
-/// Verifies the Build → Run → Dispose path without requiring SDL3, a window, or hardware.
+/// Verifies the Build → Run → Dispose path without requiring a window or hardware.
 /// </summary>
 public class GameApplicationSmokeTests
 {

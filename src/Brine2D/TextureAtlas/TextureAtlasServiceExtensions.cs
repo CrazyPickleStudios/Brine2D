@@ -12,7 +12,7 @@ public static class TextureAtlasServiceExtensions
 {
     /// <summary>
     /// Adds texture atlas services to the dependency injection container.
-    /// Call this after AddSDL3Rendering() to enable texture atlasing.
+    /// Call this after AddSDL3Rendering() to enable texture atlasing. Headless games can call it too; atlases are then packed from image headers and carry no pixels.
     /// </summary>
     /// <param name="services">The service collection.</param>
     /// <param name="configureOptions">Optional configuration for atlas options.</param>

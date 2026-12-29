@@ -320,6 +320,7 @@ public sealed class GameApplicationBuilder
         {
             Services.TryAddSingleton<IRenderer, HeadlessRenderer>();
             Services.TryAddSingleton<ITextureLoader, HeadlessTextureLoader>();
+            Services.TryAddSingleton<ITextureContext, HeadlessTextureContext>();
             Services.TryAddSingleton<IFontLoader, HeadlessFontLoader>();
             Services.TryAddSingleton<IInputContext, HeadlessInputContext>();
             Services.TryAddSingleton<InputLayerManager>();

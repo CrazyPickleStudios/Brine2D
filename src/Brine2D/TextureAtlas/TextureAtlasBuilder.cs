@@ -33,6 +33,9 @@ public sealed class TextureAtlasBuilder : ITextureAtlasBuilder
     private TextureScaleMode _scaleMode = TextureScaleMode.Nearest;
     private int _extrude = 0;
 
+    // Headless mode has no GPU and may have no SDL: pack from the file headers and make a size-only texture.
+    private bool IsHeadless => _textureContext is HeadlessTextureContext;
+
     public TextureAtlasBuilder(
         ITextureLoader textureLoader,
         ITextureContext textureContext,
@@ -159,7 +162,7 @@ public sealed class TextureAtlasBuilder : ITextureAtlasBuilder
             {
                 cancellationToken.ThrowIfCancellationRequested();
 
-                var surface = await LoadTextureToSurfaceAsync(entry.Path, cancellationToken);
+                var surface = IsHeadless ? nint.Zero : await LoadTextureToSurfaceAsync(entry.Path, cancellationToken);
                 if (surface != nint.Zero)
                 {
                     var surfaceStruct = Marshal.PtrToStructure<SDL3.SDL.Surface>(surface);
@@ -168,6 +171,10 @@ public sealed class TextureAtlasBuilder : ITextureAtlasBuilder
                         surface,
                         surfaceStruct.Width,
                         surfaceStruct.Height));
+                }
+                else if (IsHeadless && TryGetHeadlessSize(entry.Path, out var width, out var height))
+                {
+                    loadedTextures.Add(new LoadedTexture(entry.Name, nint.Zero, width, height));
                 }
                 else
                 {
@@ -290,7 +297,36 @@ public sealed class TextureAtlasBuilder : ITextureAtlasBuilder
         int atlasWidth = _usePowerOfTwo ? NextPowerOfTwo(maxWidth) : maxWidth;
         int atlasHeight = _usePowerOfTwo ? NextPowerOfTwo(maxHeight) : maxHeight;
 
-        // Create the atlas surface
+        ITexture atlasTexture = IsHeadless
+            ? _textureContext.CreateBlankTexture(atlasWidth, atlasHeight, _scaleMode)
+            : await ComposeAtlasTextureAsync(packedRegions, atlasWidth, atlasHeight);
+
+        var atlas = new TextureAtlas(atlasName, atlasTexture, _atlasLogger);
+
+        foreach (var region in packedRegions)
+        {
+            var rect = new Rectangle(region.X, region.Y, region.Width, region.Height);
+            var atlasRegion = new AtlasRegion(region.Name, rect, atlasTexture, region.Width, region.Height);
+            atlas.AddRegion(atlasRegion);
+        }
+
+        return (atlas, packedCount);
+    }
+
+    private bool TryGetHeadlessSize(string path, out int width, out int height)
+    {
+        var resolved = AssetPaths.Resolve(path, _assetOptions);
+
+        if (ImageHeaderReader.TryReadSize(resolved, out width, out height))
+            return true;
+
+        // An existing file in a format the header reader does not know still gets a region, as with the headless loader.
+        width = height = HeadlessTextureLoader.FallbackSize;
+        return File.Exists(resolved);
+    }
+
+    private async Task<ITexture> ComposeAtlasTextureAsync(List<PackedRegion> packedRegions, int atlasWidth, int atlasHeight)
+    {
         var atlasSurface = SDL3.SDL.CreateSurface(atlasWidth, atlasHeight, SDL3.SDL.PixelFormat.ARGB8888);
         if (atlasSurface == nint.Zero)
         {
@@ -306,7 +342,7 @@ public sealed class TextureAtlasBuilder : ITextureAtlasBuilder
             foreach (var region in packedRegions)
             {
                 var loaded = region.Source;
-                
+
                 var srcRect = new SDL3.SDL.Rect { X = 0, Y = 0, W = loaded.Width, H = loaded.Height };
                 var dstRect = new SDL3.SDL.Rect { X = region.X, Y = region.Y, W = region.Width, H = region.Height };
 
@@ -332,18 +368,8 @@ public sealed class TextureAtlasBuilder : ITextureAtlasBuilder
             await _mainThreadDispatcher.RunOnMainThreadAsync(
                 () => atlasTexture = _textureContext.CreateTextureFromSurface(atlasSurface, atlasWidth, atlasHeight, _scaleMode),
                 CancellationToken.None);
-            // Create atlas object
-            var atlas = new TextureAtlas(atlasName, atlasTexture, _atlasLogger);
 
-            // Add regions
-            foreach (var region in packedRegions)
-            {
-                var rect = new Rectangle(region.X, region.Y, region.Width, region.Height);
-                var atlasRegion = new AtlasRegion(region.Name, rect, atlasTexture, region.Width, region.Height);
-                atlas.AddRegion(atlasRegion);
-            }
-
-            return (atlas, packedCount);
+            return atlasTexture;
         }
         finally
         {

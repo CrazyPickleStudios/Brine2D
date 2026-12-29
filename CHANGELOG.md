@@ -5,6 +5,28 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [2.0.0-rc.8] - 2026
+
+### Changed
+
+- **SDL natives moved to the stable per-platform packages.** The prerelease `SDL3-CS` 3.5 preview and the
+  `SDL3-CS.Native*` packages are replaced by `SDL3-CS` 3.4.20 plus the `SDL3-CS.Windows`, `.Linux` and
+  `.MacOS` packages (base, Image, TTF, Mixer and Shadercross). The package no longer depends on any prerelease
+  package. The Linux and macOS shadercross packages now bundle the DXC compiler.
+
+### Fixed
+
+- **Texture atlases in headless mode.** `ITextureContext` is now registered when `Headless` is set, so
+  `AddTextureAtlasing()` and `AssetManifest.Atlas(...)` resolve instead of throwing "Unable to resolve
+  service". The headless atlas builder reads each image's size from its file header and packs a size-only
+  texture, so it needs no SDL, no window and no decoded pixels.
+- **Headless textures reported a size of 0x0.** Layout code that tiles by `texture.Width` looped forever.
+  Headless textures now report the real size read from the image header (PNG, JPEG, GIF, BMP, WebP, QOI and
+  TGA), resolved against `AssetOptions.BasePath`. A missing or unrecognised file reports 1x1, so such loops still
+  end. A headless atlas gives an existing file in an unrecognised format a 1x1 region rather than skipping it.
+
+---
+
 ## [2.0.0-rc.7] - 2026
 
 ### Added
