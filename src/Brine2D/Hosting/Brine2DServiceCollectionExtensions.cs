@@ -1,4 +1,5 @@
 using System.Numerics;
+using Brine2D.Animation;
 using Brine2D.Assets;
 using Brine2D.Audio;
 using Brine2D.ECS;
@@ -80,6 +81,10 @@ public static class Brine2DServiceCollectionExtensions
         // releases them automatically when the scope is disposed.
         services.TryAddSingleton<AssetCache>();
         services.TryAddScoped<IAssetLoader, AssetLoader>();
+
+        // Transient: its slice names are per-instance settings. Resolving it injects AssetOptions,
+        // so relative paths follow AssetOptions.BasePath.
+        services.TryAddTransient<AsepriteClipLoader>();
 
         services.AddObjectPooling();
 

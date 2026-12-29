@@ -1,3 +1,4 @@
+using Brine2D.Assets;
 using Brine2D.Rendering;
 using Brine2D.Threading;
 using Microsoft.Extensions.Logging;
@@ -10,6 +11,7 @@ public class SDL3TextureLoader : ITextureLoader, ITilesetTextureLoader
     private readonly ILogger<SDL3TextureLoader> _logger;
     private readonly ITextureContext _textureContext;
     private readonly IMainThreadDispatcher _mainThreadDispatcher;
+    private readonly AssetOptions? _assetOptions;
     private readonly List<ITexture> _loadedTextures = new();
     private readonly Lock _texturesLock = new();
     private int _disposed;
@@ -17,11 +19,13 @@ public class SDL3TextureLoader : ITextureLoader, ITilesetTextureLoader
     public SDL3TextureLoader(
         ILogger<SDL3TextureLoader> logger,
         ITextureContext textureContext,
-        IMainThreadDispatcher mainThreadDispatcher)
+        IMainThreadDispatcher mainThreadDispatcher,
+        AssetOptions? assetOptions = null)
     {
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _textureContext = textureContext ?? throw new ArgumentNullException(nameof(textureContext));
         _mainThreadDispatcher = mainThreadDispatcher ?? throw new ArgumentNullException(nameof(mainThreadDispatcher));
+        _assetOptions = assetOptions;
     }
 
     public async Task<ITexture> LoadTextureAsync(
@@ -31,6 +35,7 @@ public class SDL3TextureLoader : ITextureLoader, ITilesetTextureLoader
     {
         ObjectDisposedException.ThrowIf(_disposed == 1, this);
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
+        path = AssetPaths.Resolve(path, _assetOptions);
 
         if (!File.Exists(path))
             throw new FileNotFoundException($"Texture file not found: {path}");
@@ -72,6 +77,7 @@ public class SDL3TextureLoader : ITextureLoader, ITilesetTextureLoader
     {
         ObjectDisposedException.ThrowIf(_disposed == 1, this);
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
+        path = AssetPaths.Resolve(path, _assetOptions);
 
         if (extrude <= 0)
             return await LoadTextureAsync(path, scaleMode, cancellationToken);
@@ -109,6 +115,7 @@ public class SDL3TextureLoader : ITextureLoader, ITilesetTextureLoader
     {
         ObjectDisposedException.ThrowIf(_disposed == 1, this);
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
+        path = AssetPaths.Resolve(path, _assetOptions);
 
         if (!File.Exists(path))
             throw new FileNotFoundException($"Texture file not found: {path}");
@@ -257,6 +264,8 @@ public class SDL3TextureLoader : ITextureLoader, ITilesetTextureLoader
 
         if (paths.Count == 0)
             throw new ArgumentException("At least one image path is required.", nameof(paths));
+
+        paths = [.. paths.Select(p => AssetPaths.Resolve(p, _assetOptions))];
 
         foreach (var path in paths)
         {

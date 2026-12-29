@@ -1,3 +1,4 @@
+using Brine2D.Assets;
 using Brine2D.Rendering.Text;
 using Microsoft.Extensions.Logging;
 using System.Numerics;
@@ -15,6 +16,7 @@ internal sealed class SDL3TextRenderer : ITextMeasurer, IDisposable
     private readonly ILogger<SDL3TextRenderer> _logger;
     private readonly IFontLoader? _fontLoader;
     private readonly RenderingOptions? _renderingOptions;
+    private readonly AssetOptions? _assetOptions;
     private readonly IMarkupParser _defaultMarkupParser;
     private readonly List<IFont> _fallbackFonts = new();
     private readonly List<IFont> _ownedVariantFonts = new();
@@ -31,12 +33,14 @@ internal sealed class SDL3TextRenderer : ITextMeasurer, IDisposable
         ILogger<SDL3TextRenderer> logger,
         ILoggerFactory loggerFactory,
         IFontLoader? fontLoader,
-        RenderingOptions? renderingOptions = null)
+        RenderingOptions? renderingOptions = null,
+        AssetOptions? assetOptions = null)
     {
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         ArgumentNullException.ThrowIfNull(loggerFactory);
         _fontLoader = fontLoader;
         _renderingOptions = renderingOptions;
+        _assetOptions = assetOptions;
 
         _defaultMarkupParser = new BBCodeParser(_logger);
         _shaper = new ShapedTextCache(_logger);
@@ -333,8 +337,9 @@ internal sealed class SDL3TextRenderer : ITextMeasurer, IDisposable
 
         foreach (var path in _renderingOptions.FallbackFontPaths)
         {
-            if (File.Exists(path))
-                paths.Add(path);
+            var resolved = AssetPaths.Resolve(path, _assetOptions);
+            if (File.Exists(resolved))
+                paths.Add(resolved);
             else
                 _logger.LogWarning("Fallback font not found: {Path}", path);
         }

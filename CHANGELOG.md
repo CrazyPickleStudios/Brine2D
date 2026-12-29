@@ -5,6 +5,72 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [2.0.0-rc.7] - 2026
+
+### Added
+
+- **`AssetOptions.BasePath`.** Sets the folder that relative asset paths resolve against. It defaults to
+  `AppContext.BaseDirectory`. A relative value is resolved against that folder and an absolute value is used
+  as given, so a game can keep its content in a `Content` folder or outside the executable folder. Set it with
+  `builder.Configure(options => options.Assets.BasePath = "Content")`.
+- **Texture atlases in an `AssetManifest`.** `Atlas("name", b => b.AddFolder("assets/sprites"))` declares an
+  `AssetRef<ITextureAtlasCollection>` that is built during `PreloadAsync`, reference counted like the other
+  assets and disposed when the last manifest using it unloads. The name is the atlas identity: manifests that
+  declare the same name share one atlas, built from the first declaration to load. Requires
+  `AddTextureAtlasing()`; without it the preload fails with a message that says so.
+- **`LifetimeComponent` and `LifetimeSystem`.** Destroys an entity after `Duration` seconds. The system is a
+  default system, so it runs in every scene, and it pauses with the world.
+- **`PositionTweenComponent` and `PositionTweenSystem`.** Moves an entity's local position from `From` (or its
+  current position) to `To` with easing, delay, loop or ping-pong, `OnComplete` and `DestroyOnComplete`. It
+  reuses `UIEasing` and `UITweenLoopMode` and is a default system.
+- **`UIImage.FromRegion` and `UIImage.SetRegion`.** Create or retarget a `UIImage` from an `AtlasRegion`, which
+  sets the texture and source rectangle, optionally sizing the image to the region.
+- **`AudioSystem.PauseSoundsWhenWorldPaused`.** Opt-in; pauses sound effects while `World.IsPaused` is set and
+  resumes them afterwards, leaving individually paused tracks and paused buses as they were. Music is
+  unaffected.
+- **`IAudioPlayer.SuspendSounds` and `ResumeSuspendedSounds`.** Pause the sound effects that are playing and
+  later resume only those, so a track you paused with `PauseTrack` or `PauseBus` stays paused. This differs
+  from `PauseAllSounds` and `ResumeAllSounds`, which act on every track. `AudioSystem` uses the new pair for
+  `PauseSoundsWhenWorldPaused`. Custom `IAudioPlayer` implementations need to add both methods.
+- **`AsepriteClipLoader` is registered in dependency injection** (transient), so an injected instance honors
+  `AssetOptions.BasePath`. One created with `new` still needs the options passed to its constructor.
+- **`ISceneTransition.ShowsOutgoingScene`.** A default interface member (`false`) that lets a transition keep
+  the outgoing scene on screen until it has covered it. Existing transitions are unaffected.
+
+### Changed
+
+- **`FadeTransition` now fades the old scene out.** Before, the old scene was dropped the moment a load started
+  and the first half of the transition was solid color, so every scene change cut to black and then faded in.
+  The old scene now stays on screen, frozen and without input, while the color fades in over the first half;
+  the scenes swap while the screen is covered, and the new scene fades in over the second half. Scene
+  transitions are now drawn after the UI phase (the scene canvas and `OnRenderUI`), so the UI fades with the
+  world instead of staying at full brightness and vanishing at the swap. `OnRenderOverlay` still draws
+  beneath the transition.
+
+### Removed
+
+- **`VelocityComponent`.** No system ever applied it, and velocity already exists on physics bodies,
+  `KinematicCharacterBody` and particles. For movement without physics, write a `Behavior` (see the README).
+
+### Fixed
+
+- **Asset files with capital letters failed to load on case-sensitive file systems.** The asset loader
+  lowercased the whole path and then opened that lowercased path, so `startButton.png` was opened as
+  `startbutton.png` on Linux. Only the cache key is lowercased now; the loaders receive the path with its
+  original casing, and two requests that differ only in case still share one cache entry. A leading `/` is
+  also kept, so absolute Linux paths are no longer turned into relative ones.
+- **Relative asset paths depended on the working directory.** `dotnet run --project Game` from another folder
+  failed with "asset(s) failed to load", because textures, sounds, music, fonts, tilemaps, Aseprite files
+  and texture-atlas inputs were resolved against the current directory. Relative paths now resolve against
+  `AppContext.BaseDirectory`, where build-copied assets live, and Tiled tileset images and external
+  tilesets follow because they are relative to the map. Rooted paths are used as given. A game that relied
+  on loading relative paths from the working directory must now copy its assets to the output folder.
+- **`RenderingOptions.FallbackFontPaths` and shader files ignored `BasePath`.** Relative fallback font paths
+  and `SDL3ShaderLoader.LoadFromFileAsync` were still resolved against the working directory. They now
+  resolve like other assets.
+
+---
+
 ## [2.0.0-rc.6] - 2026
 
 ### Fixed

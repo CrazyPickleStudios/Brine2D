@@ -1,6 +1,7 @@
 using Brine2D.Assets;
 using Brine2D.Audio;
 using Brine2D.Rendering;
+using Brine2D.Rendering.TextureAtlas;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using System.Collections.Concurrent;
@@ -108,12 +109,23 @@ public class AssetCacheTests : IAsyncDisposable
 
     [Theory]
     [InlineData("assets/./images/./player.png", "assets/images/player.png")]
-    [InlineData("/assets/img.png", "assets/img.png")]
-    [InlineData("///assets/img.png", "assets/img.png")]
-    [InlineData("Assets/Player.PNG", "assets/player.png")]
-    public void NormalizePath_ProducesCanonicalForm(string input, string expected)
+    [InlineData("/assets/img.png", "/assets/img.png")]
+    [InlineData("///assets/img.png", "/assets/img.png")]
+    [InlineData("/home/Me/./Game/Hero.png", "/home/Me/Game/Hero.png")]
+    [InlineData("Assets/Player.PNG", "Assets/Player.PNG")]
+    [InlineData("assets\\UI\\startButton.png", "assets/UI/startButton.png")]
+    public void NormalizePath_CleansSeparatorsButPreservesCaseAndRoot(string input, string expected)
     {
         Assert.Equal(expected, AssetCache.NormalizePath(input));
+    }
+
+    [Theory]
+    [InlineData("Assets/Player.PNG", "assets/player.png")]
+    [InlineData("/Home/Me/Hero.png", "/home/me/hero.png")]
+    [InlineData("already/lower.png", "already/lower.png")]
+    public void ToKey_LowercasesPath(string input, string expected)
+    {
+        Assert.Equal(expected, AssetCache.ToKey(input));
     }
 
     [Theory]
@@ -903,6 +915,148 @@ public class AssetCacheTests : IAsyncDisposable
     private sealed class SyncProgress<T>(Action<T> handler) : IProgress<T>
     {
         public void Report(T value) => handler(value);
+    }
+
+    private sealed class AtlasManifestA : AssetManifest
+    {
+        public readonly AssetRef<ITextureAtlasCollection> Sprites =
+            Atlas("sprites", b => b.AddTexture("player.png"));
+    }
+
+    private sealed class AtlasManifestB : AssetManifest
+    {
+        public readonly AssetRef<ITextureAtlasCollection> Sprites =
+            Atlas("Sprites", b => b.AddTexture("other.png"));
+    }
+
+    private (AssetCache Cache, ITextureAtlasBuilder Builder, ITextureAtlasCollection Collection) CreateAtlasCache()
+    {
+        var collection = Substitute.For<ITextureAtlasCollection>();
+        var builder = Substitute.For<ITextureAtlasBuilder>();
+        builder.WithName(Arg.Any<string>()).Returns(builder);
+        builder.AddTexture(Arg.Any<string>(), Arg.Any<string?>()).Returns(builder);
+        builder.BuildAsync(Arg.Any<CancellationToken>()).Returns(Task.FromResult(collection));
+
+        var cache = new AssetCache(
+            NullLogger<AssetCache>.Instance,
+            _textureLoader,
+            _soundLoader,
+            _musicLoader,
+            _fontLoader,
+            atlasBuilderFactory: () => builder);
+
+        return (cache, builder, collection);
+    }
+
+    [Fact]
+    public async Task PreloadAsync_AtlasDeclaration_BuildsNamedAtlasFromConfiguredBuilder()
+    {
+        var (cache, builder, collection) = CreateAtlasCache();
+        await using var _ = cache;
+        var manifest = new AtlasManifestA();
+
+        await cache.PreloadAsync(manifest);
+
+        Assert.Same(collection, manifest.Sprites.Value);
+        builder.Received(1).WithName("sprites");
+        builder.Received(1).AddTexture("player.png", Arg.Any<string?>());
+        await builder.Received(1).BuildAsync(Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task PreloadAsync_AtlasDeclaredByTwoManifests_BuildsOnceAndFirstConfigurationWins()
+    {
+        var (cache, builder, collection) = CreateAtlasCache();
+        await using var _ = cache;
+        var first = new AtlasManifestA();
+        var second = new AtlasManifestB();
+
+        await cache.PreloadAsync(first);
+        await cache.PreloadAsync(second);
+
+        Assert.Same(collection, second.Sprites.Value);
+        await builder.Received(1).BuildAsync(Arg.Any<CancellationToken>());
+        builder.DidNotReceive().AddTexture("other.png", Arg.Any<string?>());
+    }
+
+    [Fact]
+    public async Task Unload_AtlasSharedByTwoManifests_DisposesOnlyAfterLastUnload()
+    {
+        var (cache, _, collection) = CreateAtlasCache();
+        await using var _ = cache;
+        var first = new AtlasManifestA();
+        var second = new AtlasManifestB();
+        await cache.PreloadAsync(first);
+        await cache.PreloadAsync(second);
+
+        cache.Unload(first);
+        collection.DidNotReceive().Dispose();
+
+        cache.Unload(second);
+        collection.Received(1).Dispose();
+        Assert.False(cache.TryGetAtlas("sprites", out var remaining));
+        Assert.Null(remaining);
+    }
+
+    [Fact]
+    public async Task TryGetAtlas_AfterPreload_FindsAtlasCaseInsensitively()
+    {
+        var (cache, _, collection) = CreateAtlasCache();
+        await using var _ = cache;
+        await cache.PreloadAsync(new AtlasManifestA());
+
+        Assert.True(cache.TryGetAtlas("SPRITES", out var found));
+        Assert.Same(collection, found);
+    }
+
+    [Fact]
+    public async Task UnloadAll_DisposesLoadedAtlases()
+    {
+        var (cache, _, collection) = CreateAtlasCache();
+        await using var _ = cache;
+        await cache.PreloadAsync(new AtlasManifestA());
+
+        cache.UnloadAll();
+
+        collection.Received(1).Dispose();
+    }
+
+    [Fact]
+    public async Task DisposeAsync_DisposesLoadedAtlases()
+    {
+        var (cache, _, collection) = CreateAtlasCache();
+        await cache.PreloadAsync(new AtlasManifestA());
+
+        await cache.DisposeAsync();
+
+        collection.Received(1).Dispose();
+    }
+
+    [Fact]
+    public async Task PreloadAsync_AtlasWithoutAtlasingRegistered_FailsWithHelpfulMessage()
+    {
+        var manifest = new AtlasManifestA();
+
+        var ex = await Assert.ThrowsAsync<AggregateException>(() => _sut.PreloadAsync(manifest));
+
+        var inner = Assert.IsType<InvalidOperationException>(Assert.Single(ex.InnerExceptions));
+        Assert.Contains("AddTextureAtlasing", inner.Message);
+    }
+
+    [Fact]
+    public async Task PreloadAsync_AtlasBuildFails_DoesNotCacheAndCanRetry()
+    {
+        var (cache, builder, collection) = CreateAtlasCache();
+        await using var _ = cache;
+        builder.BuildAsync(Arg.Any<CancellationToken>())
+            .Returns(Task.FromException<ITextureAtlasCollection>(new IOException("boom")),
+                     Task.FromResult(collection));
+        var manifest = new AtlasManifestA();
+
+        await Assert.ThrowsAsync<AggregateException>(() => cache.PreloadAsync(manifest));
+        await cache.PreloadAsync(manifest);
+
+        Assert.Same(collection, manifest.Sprites.Value);
     }
 
     private sealed class SingleTextureManifest(string path) : AssetManifest

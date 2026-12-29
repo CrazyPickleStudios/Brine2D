@@ -1,4 +1,5 @@
 using System.Runtime.CompilerServices;
+using Brine2D.Assets;
 using Brine2D.Rendering;
 using Microsoft.Extensions.Logging;
 
@@ -99,9 +100,12 @@ public partial class AsepriteClipLoader
     //            preventing the table from rooting disposed animators.
     private static readonly ConditionalWeakTable<AnimationClip, ConditionalWeakTable<SpriteAnimator, object?>> _pingPongSubscriptions = new();
 
-    public AsepriteClipLoader(ILogger<AsepriteClipLoader>? logger = null)
+    private readonly AssetOptions? _assetOptions;
+
+    public AsepriteClipLoader(ILogger<AsepriteClipLoader>? logger = null, AssetOptions? assetOptions = null)
     {
         _logger = logger;
+        _assetOptions = assetOptions;
     }
 
     /// <summary>
@@ -114,11 +118,12 @@ public partial class AsepriteClipLoader
         string defaultClipName = "default",
         CancellationToken cancellationToken = default)
     {
-        if (!File.Exists(path))
-            throw new FileNotFoundException($"Aseprite JSON file not found: {path}", path);
+        var fullPath = AssetPaths.Resolve(path, _assetOptions);
+        if (!File.Exists(fullPath))
+            throw new FileNotFoundException($"Aseprite JSON file not found: {fullPath}", fullPath);
 
-        _logger?.LogInformation("Loading Aseprite clips from: {Path}", path);
-        var json = await File.ReadAllTextAsync(path, cancellationToken).ConfigureAwait(false);
+        _logger?.LogInformation("Loading Aseprite clips from: {Path}", fullPath);
+        var json = await File.ReadAllTextAsync(fullPath, cancellationToken).ConfigureAwait(false);
         return ParseJson(json, path, texture, texturePath, defaultClipName);
     }
 
@@ -149,11 +154,12 @@ public partial class AsepriteClipLoader
         string? texturePath = null,
         string defaultClipName = "default")
     {
-        if (!File.Exists(path))
-            throw new FileNotFoundException($"Aseprite JSON file not found: {path}", path);
+        var fullPath = AssetPaths.Resolve(path, _assetOptions);
+        if (!File.Exists(fullPath))
+            throw new FileNotFoundException($"Aseprite JSON file not found: {fullPath}", fullPath);
 
-        _logger?.LogInformation("Loading Aseprite clips from: {Path}", path);
-        var json = File.ReadAllText(path);
+        _logger?.LogInformation("Loading Aseprite clips from: {Path}", fullPath);
+        var json = File.ReadAllText(fullPath);
         return ParseJson(json, path, texture, texturePath, defaultClipName);
     }
 

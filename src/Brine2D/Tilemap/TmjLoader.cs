@@ -1,5 +1,6 @@
 using System.IO.Compression;
 using System.Text.Json;
+using Brine2D.Assets;
 using Brine2D.Core;
 using Microsoft.Extensions.Logging;
 using ZstdSharp;
@@ -16,13 +17,18 @@ public class TmjLoader : ITilemapLoader
 
     private readonly ILogger<TmjLoader>? _logger;
 
-    public TmjLoader(ILogger<TmjLoader>? logger = null)
+    private readonly AssetOptions? _assetOptions;
+
+    public TmjLoader(ILogger<TmjLoader>? logger = null, AssetOptions? assetOptions = null)
     {
         _logger = logger;
+        _assetOptions = assetOptions;
     }
 
     public async Task<Tilemap> LoadAsync(string path, CancellationToken cancellationToken = default)
     {
+        path = AssetPaths.Resolve(path, _assetOptions);
+
         if (!File.Exists(path))
             throw new FileNotFoundException($"Tilemap file not found: {path}", path);
 

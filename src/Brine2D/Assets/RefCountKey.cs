@@ -11,7 +11,7 @@ internal readonly record struct RefCountKey
     /// <summary>The asset category this key identifies.</summary>
     public AssetType Kind { get; }
 
-    /// <summary>Normalized asset path (lowercased, forward-slash separated).</summary>
+    /// <summary>Case-insensitive cache key for the asset path, or the atlas name (see <see cref="AssetCache.ToKey"/>).</summary>
     public string Path { get; }
 
     /// <summary>
@@ -39,6 +39,9 @@ internal readonly record struct RefCountKey
 
     public static RefCountKey ForFont(string path, int size)
         => new(AssetType.Font, path, size);
+
+    public static RefCountKey ForAtlas(string name)
+        => new(AssetType.Atlas, name, 0);
 
     public override string ToString() => Kind switch
     {

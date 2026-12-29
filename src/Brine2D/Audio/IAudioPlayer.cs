@@ -211,6 +211,20 @@ public interface IAudioPlayer : IDisposable
     /// </summary>
     void ResumeAllSounds();
 
+    /// <summary>
+    /// Pauses every sound-effect track that is playing right now, remembering which ones it paused.
+    /// Tracks that are already paused (individually or through a paused bus) are left alone, and
+    /// sounds started afterwards keep playing. Pair with <see cref="ResumeSuspendedSounds"/>. Music is
+    /// not affected.
+    /// </summary>
+    void SuspendSounds();
+
+    /// <summary>
+    /// Resumes only the tracks <see cref="SuspendSounds"/> paused. A track you paused yourself with
+    /// <see cref="PauseTrack"/> or <see cref="PauseBus"/> before or after the suspension stays paused.
+    /// </summary>
+    void ResumeSuspendedSounds();
+
     /// <summary>Pauses the currently playing music.</summary>
     void PauseMusic();
 

@@ -1,4 +1,5 @@
-﻿using Brine2D.Common;
+﻿using Brine2D.Assets;
+using Brine2D.Common;
 using Brine2D.Core;
 using Brine2D.Events;
 using Brine2D.Rendering.SDL.PostProcessing;
@@ -19,6 +20,7 @@ internal sealed partial class SDL3Renderer : IRenderer, ISDL3WindowProvider, ITe
     private readonly ILoggerFactory _loggerFactory;
     private readonly RenderingOptions _renderingOptions;
     private readonly WindowOptions _windowOptions;
+    private readonly AssetOptions? _assetOptions;
     private readonly IEventBus? _eventBus;
 
     private readonly SDL3RenderTargetManager _renderTargetManager;
@@ -212,9 +214,11 @@ internal sealed partial class SDL3Renderer : IRenderer, ISDL3WindowProvider, ITe
         IFontLoader? fontLoader = null,
         IEventBus? eventBus = null,
         Brine2D.Rendering.SDL.PostProcessing.LetterboxDesignResolution? letterboxDesignResolution = null,
-        Viewport? viewport = null)
+        Viewport? viewport = null,
+        AssetOptions? assetOptions = null)
     {
         _viewport = viewport;
+        _assetOptions = assetOptions;
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _loggerFactory = loggerFactory ?? throw new ArgumentNullException(nameof(loggerFactory));
         _renderingOptions = renderingOptions ?? throw new ArgumentNullException(nameof(renderingOptions));
@@ -233,7 +237,8 @@ internal sealed partial class SDL3Renderer : IRenderer, ISDL3WindowProvider, ITe
             _loggerFactory.CreateLogger<SDL3TextRenderer>(),
             _loggerFactory,
             fontLoader,
-            renderingOptions);
+            renderingOptions,
+            assetOptions);
 
         _batchRenderer = new SDL3BatchRenderer(
             _loggerFactory.CreateLogger<SDL3BatchRenderer>(),
@@ -332,7 +337,8 @@ internal sealed partial class SDL3Renderer : IRenderer, ISDL3WindowProvider, ITe
             _shaderLoader = new SDL3ShaderLoader(
                 _loggerFactory.CreateLogger<SDL3ShaderLoader>(),
                 _loggerFactory,
-                _device);
+                _device,
+                _assetOptions);
 
             _logger.LogInformation("Loading default shaders");
             (_vertexShader, _fragmentShader) = _shaderLoader.CreateDefaultShaders();

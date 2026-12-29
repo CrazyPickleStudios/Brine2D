@@ -734,6 +734,111 @@ public class HeadlessAudioServiceTests
     }
 
     [Fact]
+    public void SuspendSounds_FiniteTrack_DoesNotExpireUntilResumed()
+    {
+        var service = CreateService();
+        var sound = service.LoadSoundAsync("test.wav").Result;
+        var track = service.PlaySound(sound, loops: 0);
+
+        service.SuspendSounds();
+        service.Update(0.016f);
+        Assert.True(service.IsTrackAlive(track));
+
+        service.ResumeSuspendedSounds();
+        service.Update(0.016f);
+        Assert.False(service.IsTrackAlive(track));
+    }
+
+    [Fact]
+    public void ResumeSuspendedSounds_TrackPausedBeforeSuspend_StaysPaused()
+    {
+        var service = CreateService();
+        var sound = service.LoadSoundAsync("test.wav").Result;
+        var track = service.PlaySound(sound, loops: 0);
+        service.PauseTrack(track);
+
+        service.SuspendSounds();
+        service.ResumeSuspendedSounds();
+        service.Update(0.016f);
+
+        Assert.True(service.IsTrackAlive(track));
+    }
+
+    [Fact]
+    public void ResumeSuspendedSounds_TrackPausedDuringSuspend_StaysPaused()
+    {
+        var service = CreateService();
+        var sound = service.LoadSoundAsync("test.wav").Result;
+        var track = service.PlaySound(sound, loops: 0);
+        service.SuspendSounds();
+        service.PauseTrack(track);
+
+        service.ResumeSuspendedSounds();
+        service.Update(0.016f);
+
+        Assert.True(service.IsTrackAlive(track));
+    }
+
+    [Fact]
+    public void ResumeSuspendedSounds_TrackOnBusPausedDuringSuspend_StaysPaused()
+    {
+        var service = CreateService();
+        var sound = service.LoadSoundAsync("test.wav").Result;
+        var track = service.PlaySound(sound, loops: 0, bus: "sfx");
+        service.SuspendSounds();
+        service.PauseBus("sfx");
+
+        service.ResumeSuspendedSounds();
+        service.Update(0.016f);
+
+        Assert.True(service.IsTrackAlive(track));
+    }
+
+    [Fact]
+    public void ResumeBus_WhileSuspended_KeepsSuspendedTrackPaused()
+    {
+        var service = CreateService();
+        var sound = service.LoadSoundAsync("test.wav").Result;
+        var track = service.PlaySound(sound, loops: 0, bus: "sfx");
+        service.PauseBus("sfx");
+        service.ResumeBus("sfx");
+        service.SuspendSounds();
+        service.PauseBus("sfx");
+        service.ResumeBus("sfx");
+
+        service.Update(0.016f);
+
+        Assert.True(service.IsTrackAlive(track));
+    }
+
+    [Fact]
+    public void SuspendSounds_SoundStartedAfterwards_IsNotPaused()
+    {
+        var service = CreateService();
+        var sound = service.LoadSoundAsync("test.wav").Result;
+        service.SuspendSounds();
+        var track = service.PlaySound(sound, loops: 0);
+
+        service.Update(0.016f);
+
+        Assert.False(service.IsTrackAlive(track));
+    }
+
+    [Fact]
+    public void ResumeSuspendedSounds_WithoutSuspend_DoesNotResumeIndividuallyPausedTrack()
+    {
+        var service = CreateService();
+        var sound = service.LoadSoundAsync("test.wav").Result;
+        var track = service.PlaySound(sound, loops: 0);
+        service.PauseTrack(track);
+
+        service.ResumeSuspendedSounds();
+        service.Update(0.016f);
+
+        Assert.True(service.IsTrackAlive(track));
+    }
+
+    [Fact]
     public void PauseTrack_OnAliveTrack_KeepsTrackAlive()
     {
         var service = CreateService();

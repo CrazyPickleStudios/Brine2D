@@ -31,6 +31,10 @@ public static class TextureAtlasServiceExtensions
         // Register atlas builder as transient (each build creates new atlas)
         services.TryAddTransient<ITextureAtlasBuilder, TextureAtlasBuilder>();
 
+        // Lets the asset cache build manifest-declared atlases with a fresh builder each time
+        services.TryAddSingleton<Func<ITextureAtlasBuilder>>(sp =>
+            () => sp.GetRequiredService<ITextureAtlasBuilder>());
+
         return services;
     }
 }

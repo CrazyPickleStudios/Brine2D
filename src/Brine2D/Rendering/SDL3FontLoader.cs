@@ -1,3 +1,4 @@
+using Brine2D.Assets;
 using Microsoft.Extensions.Logging;
 
 namespace Brine2D.Rendering;
@@ -9,15 +10,20 @@ public class SDL3FontLoader : IFontLoader
 {
     private readonly ILogger<SDL3FontLoader> _logger;
     private readonly ILoggerFactory _loggerFactory;
+    private readonly AssetOptions? _assetOptions;
     private readonly List<SDL3Font> _loadedFonts = new();
     private readonly Lock _fontsLock = new();
     private bool _initialized;
     private int _disposed;
 
-    public SDL3FontLoader(ILogger<SDL3FontLoader> logger, ILoggerFactory loggerFactory)
+    public SDL3FontLoader(
+        ILogger<SDL3FontLoader> logger,
+        ILoggerFactory loggerFactory,
+        AssetOptions? assetOptions = null)
     {
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _loggerFactory = loggerFactory ?? throw new ArgumentNullException(nameof(loggerFactory));
+        _assetOptions = assetOptions;
         
         Initialize();
     }
@@ -51,6 +57,7 @@ public class SDL3FontLoader : IFontLoader
     {
         ObjectDisposedException.ThrowIf(_disposed == 1, this);
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
+        path = AssetPaths.Resolve(path, _assetOptions);
 
         if (!File.Exists(path))
             throw new FileNotFoundException($"Font file not found: {path}", path);

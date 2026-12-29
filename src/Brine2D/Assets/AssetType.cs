@@ -6,5 +6,6 @@ public enum AssetType
     Texture,
     Sound,
     Music,
-    Font
+    Font,
+    Atlas
 }

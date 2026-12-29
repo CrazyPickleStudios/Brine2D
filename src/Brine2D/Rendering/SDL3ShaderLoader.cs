@@ -1,4 +1,5 @@
-﻿using Brine2D.Rendering;
+﻿using Brine2D.Assets;
+using Brine2D.Rendering;
 using Brine2D.Rendering.SDL.Shaders;
 using Microsoft.Extensions.Logging;
 using System.Runtime.InteropServices;
@@ -15,11 +16,14 @@ public class SDL3ShaderLoader : IShaderLoader, IDisposable
     private readonly ILogger<SDL3ShaderLoader> _logger;
     private readonly ILoggerFactory _loggerFactory;
     private readonly nint _device;
-    public SDL3ShaderLoader(ILogger<SDL3ShaderLoader> logger, ILoggerFactory loggerFactory, nint device)
+    private readonly AssetOptions? _assetOptions;
+
+    public SDL3ShaderLoader(ILogger<SDL3ShaderLoader> logger, ILoggerFactory loggerFactory, nint device, AssetOptions? assetOptions = null)
     {
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _loggerFactory = loggerFactory ?? throw new ArgumentNullException(nameof(loggerFactory));
         _device = device;
+        _assetOptions = assetOptions;
     }
 
     public IShader LoadFromSource(ShaderSource source)
@@ -309,7 +313,7 @@ public class SDL3ShaderLoader : IShaderLoader, IDisposable
     {
         _logger.LogDebug("Loading shader from file: {Path}", path);
 
-        var bytecode = await File.ReadAllBytesAsync(path, cancellationToken);
+        var bytecode = await File.ReadAllBytesAsync(AssetPaths.Resolve(path, _assetOptions), cancellationToken);
         var extension = Path.GetExtension(path).ToLowerInvariant();
 
         var language = extension switch

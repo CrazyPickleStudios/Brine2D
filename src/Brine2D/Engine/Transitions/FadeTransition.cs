@@ -5,16 +5,23 @@ namespace Brine2D.Engine.Transitions;
 
 /// <summary>
 /// A simple fade transition between scenes.
-/// Fades to a solid color and back.
+/// The first half fades the outgoing scene to a solid color, the second half fades the color
+/// out to reveal the new scene. The outgoing scene stays on screen (frozen) during the first half.
+/// The fill extends past the renderer size so letterbox bars are covered too.
 /// </summary>
 public class FadeTransition : ISceneTransition
 {
+    private const float Overscan = 65536f;
+
     private readonly Color _color;
     private float _elapsed;
 
     public float Duration { get; }
     public bool IsComplete => _elapsed >= Duration;
     public float Progress => Math.Clamp(_elapsed / Duration, 0f, 1f);
+
+    /// <inheritdoc />
+    public bool ShowsOutgoingScene => !IsComplete && Progress < 0.5f;
 
     /// <summary>
     /// Creates a new fade transition.
@@ -40,7 +47,7 @@ public class FadeTransition : ISceneTransition
 
         if (normalizedProgress < 0.5f)
         {
-            alpha = 255;
+            alpha = (byte)(normalizedProgress * 2f * 255f);
         }
         else
         {
@@ -48,6 +55,6 @@ public class FadeTransition : ISceneTransition
         }
 
         var fadeColor = new Color(_color.R, _color.G, _color.B, alpha);
-        renderer.DrawRectangleFilled(0, 0, renderer.Width, renderer.Height, fadeColor);
+        renderer.DrawRectangleFilled(-Overscan, -Overscan, renderer.Width + 2f * Overscan, renderer.Height + 2f * Overscan, fadeColor);
     }
 }

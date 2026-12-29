@@ -25,6 +25,15 @@ public interface ISceneTransition
     float Progress { get; }
 
     /// <summary>
+    /// Gets whether the outgoing scene should still be drawn under the transition. While this is
+    /// <c>true</c> the previous scene stays on screen (frozen, without updates or input) and is
+    /// only torn down once it turns <c>false</c>, so a transition can fade the old scene out.
+    /// Return <c>false</c> as soon as the transition fully covers the screen. Defaults to
+    /// <c>false</c>, which hides the outgoing scene immediately.
+    /// </summary>
+    bool ShowsOutgoingScene => false;
+
+    /// <summary>
     /// Called when the transition starts.
     /// </summary>
     void Begin();

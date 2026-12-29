@@ -1,4 +1,5 @@
 using Brine2D.Animation;
+using Brine2D.Assets;
 using Brine2D.Rendering;
 using Brine2D.Rendering.TextureAtlas;
 using Brine2D.Threading;
@@ -21,6 +22,7 @@ public sealed class TextureAtlasBuilder : ITextureAtlasBuilder
     private readonly ILogger<TextureAtlas> _atlasLogger;
     private readonly ILogger<TextureAtlasCollection> _collectionLogger;
     private readonly TextureAtlasOptions _options;
+    private readonly AssetOptions? _assetOptions;
 
     private readonly List<TextureEntry> _textures = new();
     private string _atlasName = "Atlas";
@@ -38,7 +40,8 @@ public sealed class TextureAtlasBuilder : ITextureAtlasBuilder
         ILogger<TextureAtlasBuilder> logger,
         ILogger<TextureAtlas> atlasLogger,
         ILogger<TextureAtlasCollection> collectionLogger,
-        TextureAtlasOptions options)
+        TextureAtlasOptions options,
+        AssetOptions? assetOptions = null)
     {
         _textureLoader = textureLoader ?? throw new ArgumentNullException(nameof(textureLoader));
         _textureContext = textureContext ?? throw new ArgumentNullException(nameof(textureContext));
@@ -47,6 +50,7 @@ public sealed class TextureAtlasBuilder : ITextureAtlasBuilder
         _atlasLogger = atlasLogger ?? throw new ArgumentNullException(nameof(atlasLogger));
         _collectionLogger = collectionLogger ?? throw new ArgumentNullException(nameof(collectionLogger));
         _options = options ?? new TextureAtlasOptions();
+        _assetOptions = assetOptions;
 
         // Apply defaults from options
         _maxWidth = _options.MaxAtlasWidth;
@@ -72,18 +76,21 @@ public sealed class TextureAtlasBuilder : ITextureAtlasBuilder
 
     public ITextureAtlasBuilder AddFolder(string folderPath, string pattern = "*.png", bool recursive = false)
     {
-        if (!Directory.Exists(folderPath))
+        var resolvedFolder = AssetPaths.Resolve(folderPath, _assetOptions);
+        if (!Directory.Exists(resolvedFolder))
         {
             _logger.LogWarning("Folder '{FolderPath}' does not exist", folderPath);
             return this;
         }
 
         var searchOption = recursive ? SearchOption.AllDirectories : SearchOption.TopDirectoryOnly;
-        var files = Directory.GetFiles(folderPath, pattern, searchOption);
+        var files = Directory.GetFiles(resolvedFolder, pattern, searchOption);
 
         foreach (var file in files)
         {
-            _textures.Add(new TextureEntry(file, GetFolderRegionName(folderPath, file)));
+            // Keep the path as the caller spelled it so path aliases keep matching.
+            var entryPath = Path.Combine(folderPath, Path.GetRelativePath(resolvedFolder, file));
+            _textures.Add(new TextureEntry(entryPath, GetFolderRegionName(folderPath, entryPath)));
         }
 
         _logger.LogInformation("Added {Count} textures from folder '{FolderPath}'", files.Length, folderPath);
@@ -384,9 +391,10 @@ public sealed class TextureAtlasBuilder : ITextureAtlasBuilder
     /// </summary>
     private async Task<nint> LoadTextureToSurfaceAsync(string path, CancellationToken cancellationToken)
     {
+        var fullPath = AssetPaths.Resolve(path, _assetOptions);
         return await Task.Run(() =>
         {
-            var surface = SDL3.Image.Load(path);
+            var surface = SDL3.Image.Load(fullPath);
             if (surface == nint.Zero)
             {
                 _logger.LogError("Failed to load texture '{Path}': {Error}", path, SDL3.SDL.GetError());

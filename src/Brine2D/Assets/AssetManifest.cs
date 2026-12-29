@@ -1,5 +1,6 @@
 using Brine2D.Audio;
 using Brine2D.Rendering;
+using Brine2D.Rendering.TextureAtlas;
 using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 
@@ -19,6 +20,7 @@ namespace Brine2D.Assets;
 ///     public readonly AssetRef&lt;ISoundEffect&gt; Jump      = Sound("assets/audio/jump.wav");
 ///     public readonly AssetRef&lt;IMusic&gt;       BgMusic   = Music("assets/audio/level1.ogg");
 ///     public readonly AssetRef&lt;IFont&gt;        HUDFont   = Font("assets/fonts/hud.ttf", size: 20);
+///     public readonly AssetRef&lt;ITextureAtlasCollection&gt; Sprites = Atlas("sprites", b =&gt; b.AddFolder("assets/sprites"));
 /// }
 /// </code>
 /// </example>
@@ -36,7 +38,7 @@ public abstract class AssetManifest
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
         path = AssetCache.NormalizePath(path);
-        return new(path, RefCountKey.ForTexture(path, scale),
+        return new(path, RefCountKey.ForTexture(AssetCache.ToKey(path), scale),
             (cache, ct) => cache.GetOrLoadTextureAsync(path, scale, ct));
     }
 
@@ -45,7 +47,7 @@ public abstract class AssetManifest
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
         path = AssetCache.NormalizePath(path);
-        return new(path, RefCountKey.ForSound(path),
+        return new(path, RefCountKey.ForSound(AssetCache.ToKey(path)),
             (cache, ct) => cache.GetOrLoadSoundAsync(path, ct));
     }
 
@@ -54,7 +56,7 @@ public abstract class AssetManifest
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
         path = AssetCache.NormalizePath(path);
-        return new(path, RefCountKey.ForMusic(path),
+        return new(path, RefCountKey.ForMusic(AssetCache.ToKey(path)),
             (cache, ct) => cache.GetOrLoadMusicAsync(path, ct));
     }
 
@@ -67,8 +69,23 @@ public abstract class AssetManifest
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
         path = AssetCache.NormalizePath(path);
-        return new(path, RefCountKey.ForFont(path, size),
+        return new(path, RefCountKey.ForFont(AssetCache.ToKey(path), size),
             (cache, ct) => cache.GetOrLoadFontAsync(path, size, ct));
+    }
+
+    /// <summary>
+    /// Declares a texture atlas built from the textures that <paramref name="configure"/> adds.
+    /// The atlas name is its identity: manifests that declare the same name share one atlas, and the
+    /// configuration of the first declaration to load wins. Requires <c>AddTextureAtlasing()</c>.
+    /// </summary>
+    protected static AssetRef<ITextureAtlasCollection> Atlas(
+        string name,
+        Action<ITextureAtlasBuilder> configure)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        ArgumentNullException.ThrowIfNull(configure);
+        return new(name, RefCountKey.ForAtlas(AssetCache.ToKey(name)),
+            (cache, ct) => cache.GetOrLoadAtlasAsync(name, configure, ct));
     }
 
     /// <summary>
@@ -93,7 +110,7 @@ public abstract class AssetManifest
             else
                 throw new InvalidOperationException(
                     $"AssetRef field '{fields[i].Name}' on {GetType().Name} is null. " +
-                    "Initialize it with Texture(), Sound(), Music(), or Font().");
+                    "Initialize it with Texture(), Sound(), Music(), Font(), or Atlas().");
         }
 
         return Interlocked.CompareExchange(ref _cachedRefs, refs, null) ?? refs;

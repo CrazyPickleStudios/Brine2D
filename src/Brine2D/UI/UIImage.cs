@@ -2,6 +2,7 @@ using System.Numerics;
 using Brine2D.Animation;
 using Brine2D.Core;
 using Brine2D.Rendering;
+using Brine2D.Rendering.TextureAtlas;
 
 namespace Brine2D.UI;
 
@@ -164,6 +165,43 @@ public class UIImage : IUIComponent, IAnchoredUIComponent
     {
         if (Enabled)
             OnClick?.Invoke();
+    }
+
+    /// <summary>
+    /// Creates an image that draws <paramref name="region"/> of a texture atlas, sized to the region.
+    /// </summary>
+    public static UIImage FromRegion(AtlasRegion region, Vector2 position)
+    {
+        var image = new UIImage(null, position, Vector2.Zero);
+        image.SetRegion(region, autoSize: true);
+        return image;
+    }
+
+    /// <summary>
+    /// Creates an image that draws <paramref name="region"/> of a texture atlas at an explicit size.
+    /// </summary>
+    public static UIImage FromRegion(AtlasRegion region, Vector2 position, Vector2 size)
+    {
+        var image = new UIImage(null, position, size);
+        image.SetRegion(region);
+        return image;
+    }
+
+    /// <summary>
+    /// Points this image at a region of a texture atlas by assigning <see cref="Texture"/> to the atlas
+    /// texture and <see cref="SourceRect"/> to the region's rectangle.
+    /// </summary>
+    /// <param name="region">The region to draw.</param>
+    /// <param name="autoSize">When true, <see cref="Size"/> becomes the region's size.</param>
+    public void SetRegion(AtlasRegion region, bool autoSize = false)
+    {
+        ArgumentNullException.ThrowIfNull(region);
+
+        Texture = region.AtlasTexture;
+        SourceRect = region.SourceRect;
+
+        if (autoSize)
+            Size = new Vector2(region.SourceRect.Width, region.SourceRect.Height);
     }
 
     /// <summary>

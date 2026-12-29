@@ -1,3 +1,4 @@
+using Brine2D.Assets;
 using Microsoft.Extensions.Logging;
 using System.Runtime.InteropServices;
 using System.Collections.Concurrent;
@@ -16,12 +17,14 @@ internal sealed class AudioService : IAudioService
 
     private readonly ILogger<AudioService> _logger;
     private readonly ILoggerFactory _loggerFactory;
+    private readonly AssetOptions? _assetOptions;
     private readonly HashSet<SDL3SoundEffect> _loadedSounds = new();
     private readonly HashSet<SDL3Music> _loadedMusic = new();
     private readonly Dictionary<nint, nint> _tracks = new();
     private readonly Dictionary<nint, float> _trackVolumes = new();
     private readonly Dictionary<nint, int> _trackPriorities = new();
     private readonly Dictionary<nint, HashSet<string>> _trackBuses = new();
+    private readonly HashSet<nint> _suspendedTracks = new();
     private readonly ConcurrentQueue<nint> _deferredDestroys = new();
     private readonly List<nint> _soundTrackBuffer = new();
     private readonly Dictionary<string, float> _busVolumes = new(StringComparer.Ordinal); // game-thread only; no lock required
@@ -142,13 +145,18 @@ internal sealed class AudioService : IAudioService
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     private delegate void TrackStoppedCallback(nint userdata);
 
-    public AudioService(AudioOptions options, ILogger<AudioService> logger, ILoggerFactory loggerFactory)
+    public AudioService(
+        AudioOptions options,
+        ILogger<AudioService> logger,
+        ILoggerFactory loggerFactory,
+        AssetOptions? assetOptions = null)
     {
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(logger);
         ArgumentNullException.ThrowIfNull(loggerFactory);
         _logger = logger;
         _loggerFactory = loggerFactory;
+        _assetOptions = assetOptions;
         ArgumentOutOfRangeException.ThrowIfLessThan(options.MaxTracks, 1);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(options.MaxTracks, 32);
         _maxTracks = options.MaxTracks;
@@ -212,6 +220,7 @@ internal sealed class AudioService : IAudioService
     private SDL3SoundEffect LoadSound(string path, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
+        path = AssetPaths.Resolve(path, _assetOptions);
 
         if (!File.Exists(path))
             throw new FileNotFoundException($"Sound file not found: {path}");
@@ -333,6 +342,7 @@ internal sealed class AudioService : IAudioService
                     _trackPriorities.Remove(lowestTrack);
                     _trackAges.Remove(lowestTrack);
                     _trackBuses.Remove(lowestTrack);
+                    _suspendedTracks.Remove(lowestTrack);
                     evictedTrack = lowestTrack;
                 }
 
@@ -407,6 +417,7 @@ internal sealed class AudioService : IAudioService
             _trackPriorities.Remove(track);
             _trackAges.Remove(track);
             _trackBuses.Remove(track);
+            _suspendedTracks.Remove(track);
 
             if (removed && track == _currentMusicTrack)
             {
@@ -481,6 +492,8 @@ internal sealed class AudioService : IAudioService
         {
             if (!_tracks.ContainsKey(track) || track == _currentMusicTrack || track == _crossfadeOutTrack)
                 return;
+
+            _suspendedTracks.Remove(track);
         }
 
         SDL3.Mixer.PauseTrack(track);
@@ -494,6 +507,8 @@ internal sealed class AudioService : IAudioService
         {
             if (!_tracks.ContainsKey(track) || track == _currentMusicTrack || track == _crossfadeOutTrack)
                 return;
+
+            _suspendedTracks.Remove(track);
         }
 
         SDL3.Mixer.ResumeTrack(track);
@@ -533,6 +548,7 @@ internal sealed class AudioService : IAudioService
                 _trackPriorities.Remove(track);
                 _trackAges.Remove(track);
                 _trackBuses.Remove(track);
+                _suspendedTracks.Remove(track);
             }
         }
 
@@ -555,12 +571,88 @@ internal sealed class AudioService : IAudioService
                 if (t != _currentMusicTrack && t != _crossfadeOutTrack)
                     _soundTrackBuffer.Add(t);
             }
+
+            _suspendedTracks.Clear();
         }
 
         foreach (var track in _soundTrackBuffer)
             SDL3.Mixer.PauseTrack(track);
 
         _logger.LogDebug("Paused all sound effects");
+    }
+
+    /// <inheritdoc/>
+    public void SuspendSounds()
+    {
+        ThrowIfDisposed();
+
+        lock (_tracksLock)
+        {
+            _soundTrackBuffer.Clear();
+            foreach (var t in _tracks.Keys)
+            {
+                if (t != _currentMusicTrack && t != _crossfadeOutTrack)
+                    _soundTrackBuffer.Add(t);
+            }
+        }
+
+        var suspended = new List<nint>(_soundTrackBuffer.Count);
+        foreach (var track in _soundTrackBuffer)
+        {
+            if (SDL3.Mixer.TrackPaused(track))
+                continue;
+
+            SDL3.Mixer.PauseTrack(track);
+            suspended.Add(track);
+        }
+
+        lock (_tracksLock)
+        {
+            foreach (var track in suspended)
+            {
+                if (_tracks.ContainsKey(track))
+                    _suspendedTracks.Add(track);
+            }
+        }
+
+        _logger.LogDebug("Suspended {Count} sound effects", suspended.Count);
+    }
+
+    /// <inheritdoc/>
+    public void ResumeSuspendedSounds()
+    {
+        ThrowIfDisposed();
+
+        lock (_tracksLock)
+        {
+            _soundTrackBuffer.Clear();
+            foreach (var t in _suspendedTracks)
+            {
+                if (_tracks.ContainsKey(t) && !IsOnPausedBus(t))
+                    _soundTrackBuffer.Add(t);
+            }
+
+            _suspendedTracks.Clear();
+        }
+
+        foreach (var track in _soundTrackBuffer)
+            SDL3.Mixer.ResumeTrack(track);
+
+        _logger.LogDebug("Resumed {Count} suspended sound effects", _soundTrackBuffer.Count);
+    }
+
+    private bool IsOnPausedBus(nint track)
+    {
+        if (_pausedBuses.Count == 0 || !_trackBuses.TryGetValue(track, out var buses))
+            return false;
+
+        foreach (var bus in buses)
+        {
+            if (_pausedBuses.Contains(bus))
+                return true;
+        }
+
+        return false;
     }
 
     /// <inheritdoc/>
@@ -576,6 +668,8 @@ internal sealed class AudioService : IAudioService
                 if (t != _currentMusicTrack && t != _crossfadeOutTrack)
                     _soundTrackBuffer.Add(t);
             }
+
+            _suspendedTracks.Clear();
         }
 
         foreach (var track in _soundTrackBuffer)
@@ -661,6 +755,7 @@ internal sealed class AudioService : IAudioService
     private SDL3Music LoadMusic(string path, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
+        path = AssetPaths.Resolve(path, _assetOptions);
 
         if (!File.Exists(path))
             throw new FileNotFoundException($"Music file not found: {path}");
@@ -1090,6 +1185,7 @@ internal sealed class AudioService : IAudioService
             _trackPriorities.Clear();
             _trackAges.Clear();
             _trackBuses.Clear();
+            _suspendedTracks.Clear();
         }
 
         _pausedBuses.Clear();
@@ -1354,7 +1450,34 @@ internal sealed class AudioService : IAudioService
                 SDL3.Mixer.PauseTrack(fadeOut);
         }
 
+        RepauseSuspendedTracksOnBus(bus);
+
         _logger.LogDebug("Resumed bus {Bus}", bus);
+    }
+
+    private void RepauseSuspendedTracksOnBus(string bus)
+    {
+        List<nint>? tracksToPause = null;
+        lock (_tracksLock)
+        {
+            if (_suspendedTracks.Count == 0)
+                return;
+
+            foreach (var track in _suspendedTracks)
+            {
+                if (_trackBuses.TryGetValue(track, out var buses) && buses.Contains(bus))
+                {
+                    tracksToPause ??= [];
+                    tracksToPause.Add(track);
+                }
+            }
+        }
+
+        if (tracksToPause == null)
+            return;
+
+        foreach (var track in tracksToPause)
+            SDL3.Mixer.PauseTrack(track);
     }
 
     /// <inheritdoc/>

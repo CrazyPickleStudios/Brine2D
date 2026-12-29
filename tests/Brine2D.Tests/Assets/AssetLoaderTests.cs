@@ -344,6 +344,90 @@ public class AssetLoaderTests : IAsyncDisposable
         _textureLoader.DidNotReceive().UnloadTexture(Arg.Any<ITexture>());
     }
 
+    [Fact]
+    public async Task GetOrLoadTextureAsync_PassesOriginalCasingToLoader()
+    {
+        var tex = Substitute.For<ITexture>();
+        _textureLoader.LoadTextureAsync("Assets/ui/startButton.png", TextureScaleMode.Linear, Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(tex));
+
+        var scope = CreateScope();
+        var loaded = await scope.GetOrLoadTextureAsync("Assets\\ui\\startButton.png");
+
+        Assert.Same(tex, loaded);
+    }
+
+    [Fact]
+    public async Task GetOrLoadSoundMusicAndFont_PassOriginalCasingToLoader()
+    {
+        var sound = Substitute.For<ISoundEffect>();
+        var music = Substitute.For<IMusic>();
+        var font = Substitute.For<IFont>();
+        _soundLoader.LoadSoundAsync("audio/PowerUp5.ogg", Arg.Any<CancellationToken>()).Returns(Task.FromResult(sound));
+        _musicLoader.LoadMusicAsync("audio/LowDown.ogg", Arg.Any<CancellationToken>()).Returns(Task.FromResult(music));
+        _fontLoader.LoadFontAsync("fonts/KenneyFuture.ttf", 16, Arg.Any<CancellationToken>()).Returns(Task.FromResult(font));
+
+        var scope = CreateScope();
+
+        Assert.Same(sound, await scope.GetOrLoadSoundAsync("audio/PowerUp5.ogg"));
+        Assert.Same(music, await scope.GetOrLoadMusicAsync("audio/LowDown.ogg"));
+        Assert.Same(font, await scope.GetOrLoadFontAsync("fonts/KenneyFuture.ttf", 16));
+    }
+
+    [Fact]
+    public async Task GetOrLoadTextureAsync_AbsolutePath_KeepsLeadingSlash()
+    {
+        var tex = Substitute.For<ITexture>();
+        _textureLoader.LoadTextureAsync("/home/Me/Game/hero.png", TextureScaleMode.Linear, Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(tex));
+
+        var scope = CreateScope();
+        var loaded = await scope.GetOrLoadTextureAsync("/home/Me/Game/hero.png");
+
+        Assert.Same(tex, loaded);
+    }
+
+    [Fact]
+    public async Task DifferentCasings_ShareOneLoadAndOneRelease()
+    {
+        var tex = Substitute.For<ITexture>();
+        _textureLoader.LoadTextureAsync(Arg.Any<string>(), TextureScaleMode.Linear, Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(tex));
+
+        var scope = CreateScope();
+        var first = await scope.GetOrLoadTextureAsync("ui/StartButton.png");
+        var second = await scope.GetOrLoadTextureAsync("ui/startbutton.png");
+
+        Assert.Same(first, second);
+        await _textureLoader.Received(1)
+            .LoadTextureAsync("ui/StartButton.png", TextureScaleMode.Linear, Arg.Any<CancellationToken>());
+
+        Assert.True(_cache.TryGetTexture("UI/STARTBUTTON.PNG", TextureScaleMode.Linear, out _));
+
+        scope.ReleaseTexture("ui/STARTBUTTON.png");
+        _textureLoader.DidNotReceive().UnloadTexture(Arg.Any<ITexture>());
+        scope.ReleaseTexture("ui/startbutton.png");
+        _textureLoader.Received(1).UnloadTexture(tex);
+    }
+
+    [Fact]
+    public async Task PreloadAsync_ManifestWithMixedCasePath_PassesOriginalCasingToLoader()
+    {
+        var tex = Substitute.For<ITexture>();
+        _textureLoader.LoadTextureAsync("assets/ui/startButton.png", TextureScaleMode.Linear, Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(tex));
+
+        var scope = CreateScope();
+        var manifest = new SingleTextureManifest("assets/ui/startButton.png");
+        await scope.PreloadAsync(manifest);
+
+        Assert.True(manifest.Tex.IsLoaded);
+        Assert.Equal("assets/ui/startButton.png", manifest.Tex.Path);
+
+        scope.Dispose();
+        _textureLoader.Received(1).UnloadTexture(tex);
+    }
+
     private sealed class SingleTextureManifest(string path) : AssetManifest
     {
         public readonly AssetRef<ITexture> Tex = Texture(path);

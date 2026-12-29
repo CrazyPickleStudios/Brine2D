@@ -26,6 +26,7 @@ internal sealed class HeadlessAudioService : IAudioService
     private readonly HashSet<nint> _finitePlaybackTracks = new();
     private readonly HashSet<nint> _pausedTracks = new();
     private readonly HashSet<nint> _individuallyPausedTracks = new();
+    private readonly HashSet<nint> _suspendedTracks = new();
     private readonly Dictionary<nint, int> _trackPriorities = new();
     private readonly Dictionary<nint, long> _trackAges = new();
     private readonly Dictionary<nint, HashSet<string>> _trackBuses = new();
@@ -189,6 +190,7 @@ internal sealed class HeadlessAudioService : IAudioService
         ThrowIfDisposed();
         foreach (var track in _activeTracks)
             _pausedTracks.Add(track);
+        _suspendedTracks.Clear();
         _logger.LogTrace("PauseAllSounds (headless)");
     }
 
@@ -197,7 +199,47 @@ internal sealed class HeadlessAudioService : IAudioService
         ThrowIfDisposed();
         _pausedTracks.Clear();
         _individuallyPausedTracks.Clear();
+        _suspendedTracks.Clear();
         _logger.LogTrace("ResumeAllSounds (headless)");
+    }
+
+    public void SuspendSounds()
+    {
+        ThrowIfDisposed();
+        foreach (var track in _activeTracks)
+        {
+            if (_pausedTracks.Add(track))
+                _suspendedTracks.Add(track);
+        }
+
+        _logger.LogTrace("SuspendSounds (headless)");
+    }
+
+    public void ResumeSuspendedSounds()
+    {
+        ThrowIfDisposed();
+        foreach (var track in _suspendedTracks)
+        {
+            if (_activeTracks.Contains(track) && !IsOnPausedBus(track))
+                _pausedTracks.Remove(track);
+        }
+
+        _suspendedTracks.Clear();
+        _logger.LogTrace("ResumeSuspendedSounds (headless)");
+    }
+
+    private bool IsOnPausedBus(nint track)
+    {
+        if (!_trackBuses.TryGetValue(track, out var buses))
+            return false;
+
+        foreach (var bus in buses)
+        {
+            if (_pausedBuses.Contains(bus))
+                return true;
+        }
+
+        return false;
     }
 
     public bool IsTrackAlive(nint track)
@@ -214,6 +256,7 @@ internal sealed class HeadlessAudioService : IAudioService
         {
             _pausedTracks.Add(track);
             _individuallyPausedTracks.Add(track);
+            _suspendedTracks.Remove(track);
         }
     }
 
@@ -222,6 +265,7 @@ internal sealed class HeadlessAudioService : IAudioService
         ThrowIfDisposed();
         _pausedTracks.Remove(track);
         _individuallyPausedTracks.Remove(track);
+        _suspendedTracks.Remove(track);
     }
 
     public void TagTrack(nint track, string bus)
@@ -279,7 +323,7 @@ internal sealed class HeadlessAudioService : IAudioService
         _pausedBuses.Remove(bus);
         foreach (var (track, buses) in _trackBuses)
         {
-            if (!buses.Contains(bus) || _individuallyPausedTracks.Contains(track))
+            if (!buses.Contains(bus) || _individuallyPausedTracks.Contains(track) || _suspendedTracks.Contains(track))
                 continue;
 
             bool stillPausedByOtherBus = false;
@@ -509,6 +553,7 @@ internal sealed class HeadlessAudioService : IAudioService
         _finitePlaybackTracks.Clear();
         _pausedTracks.Clear();
         _individuallyPausedTracks.Clear();
+        _suspendedTracks.Clear();
         _trackPriorities.Clear();
         _trackAges.Clear();
         _trackBuses.Clear();

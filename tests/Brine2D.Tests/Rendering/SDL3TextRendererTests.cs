@@ -155,6 +155,26 @@ public sealed class SDL3TextRendererTests : IDisposable
     }
 
     [Fact]
+    public async Task RelativeFallbackPath_ResolvesAgainstAssetBasePath()
+    {
+        if (!File.Exists(TextTestFonts.CjkFontPath))
+            return;
+
+        var assetOptions = new Brine2D.Assets.AssetOptions { BasePath = Path.GetDirectoryName(TextTestFonts.CjkFontPath)! };
+        using var without = await CreateRendererAsync(new RenderingOptions { UseSystemFallbackFonts = false });
+        using var with = CreateRenderer(
+            new RenderingOptions
+            {
+                UseSystemFallbackFonts = false,
+                FallbackFontPaths = [Path.GetFileName(TextTestFonts.CjkFontPath)]
+            },
+            assetOptions);
+        await with.LoadDefaultFontAsync();
+
+        Assert.True(with.MeasureText(HanText).X > without.MeasureText(HanText).X);
+    }
+
+    [Fact]
     public async Task MissingFallbackPath_IsSkippedAndTextStillMeasures()
     {
         using var renderer = await CreateRendererAsync(new RenderingOptions
@@ -460,8 +480,8 @@ public sealed class SDL3TextRendererTests : IDisposable
         Assert.Null(exception);
     }
 
-    private SDL3TextRenderer CreateRenderer(RenderingOptions options) =>
-        new(NullLogger<SDL3TextRenderer>.Instance, NullLoggerFactory.Instance, _loader, options);
+    private SDL3TextRenderer CreateRenderer(RenderingOptions options, Brine2D.Assets.AssetOptions? assetOptions = null) =>
+        new(NullLogger<SDL3TextRenderer>.Instance, NullLoggerFactory.Instance, _loader, options, assetOptions);
 
     private async Task<SDL3TextRenderer> CreateRendererAsync(RenderingOptions options)
     {

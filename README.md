@@ -230,6 +230,8 @@ public class GameScene : Scene
 |---|---|---|---|
 | `SpriteRenderingSystem` | Render | 0 | Sprite batching and frustum culling |
 | `AudioSystem` | Update | 0 | Spatial audio processing |
+| `LifetimeSystem` | Update | 0 | Destroys entities whose `LifetimeComponent` has run out |
+| `PositionTweenSystem` | Update | 0 | Moves entities with a `PositionTweenComponent` |
 | `ParticleSystem` | Both | 250 / 100 | GPU-instanced particles, trails, sub-emitters, turbulence |
 | `Box2DPhysicsSystem` | Fixed Update | 0 | Box2D physics simulation (no-op until bodies exist) |
 | `AnimationSystem` | Update | 400 | Sprite animation, state machines, layers, blend trees |
@@ -262,6 +264,8 @@ _sceneManager.LoadScene(sp =>
 ~~~
 
 Calling `LoadScene` from inside `OnUpdate` is safe; the transition is deferred to the frame boundary automatically.
+
+`FadeTransition` fades the old scene to the color over the first half of its duration, swaps scenes while the screen is covered, then fades the new scene in. The old scene stays on screen but frozen (no updates, no input) until it is covered. Transitions draw on top of everything, including the scene canvas and `OnRenderUI`, so HUDs fade with the world. A custom `ISceneTransition` can opt in to the same behavior by overriding `ShowsOutgoingScene`.
 
 ---
 
@@ -390,6 +394,47 @@ All three share the same thread-safe cache, so loading the same path twice retur
 | `ISoundEffect` | `GetOrLoadSoundAsync` | ✅ Yes |
 | `IMusic` | `GetOrLoadMusicAsync` | ✅ Yes |
 | `IFont` | `GetOrLoadFontAsync(path, size)` | ✅ Yes |
+
+**Texture atlases in a manifest**
+
+A manifest can build an atlas alongside the other assets. This needs `builder.Services.AddTextureAtlasing()`.
+
+~~~csharp
+public class LevelAssets : AssetManifest
+{
+    public readonly AssetRef<ITextureAtlasCollection> Sprites =
+        Atlas("sprites", b => b.AddFolder("assets/sprites").WithExtrude(1).WithPadding(2));
+}
+
+// later
+var region = _assets.Sprites.Value.GetRegion("player");
+~~~
+
+The atlas name is its identity. Two manifests that declare the same name share one atlas, built from whichever declaration loads first, and it is disposed when the last manifest unloads.
+
+**Asset paths**
+
+- **Relative paths resolve against the folder the game runs from** (`AppContext.BaseDirectory`, next to your executable), not the current working directory. `dotnet run --project Game` works from any folder.
+- **Copy your assets to the output folder**, or nothing will be found there:
+
+  ~~~xml
+  <ItemGroup>
+    <None Update="assets\**\*" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  ~~~
+
+- **Match the file's casing exactly.** Windows ignores case, Linux does not (and macOS may not, depending on the volume), so write `assets/UI/StartButton.png` exactly as it is on disk. Brine2D opens the path as you wrote it. The cache itself ignores case, so `Assets/Hero.png` and `assets/hero.png` share one entry.
+- **Absolute paths are used as given**, and a leading `/` means the file system root, as it does for any other .NET API. Use `\` or `/` as you like; both are accepted.
+- **`..` segments are rejected**, so a path cannot climb out of the asset folder.
+- **Change the root with `AssetOptions.BasePath`.** A relative value resolves against the executable folder, an absolute value is used as is:
+
+  ~~~csharp
+  builder.Configure(options => options.Assets.BasePath = "Content");
+  ~~~
+
+  With that setting, `"images/logo.png"` loads `<exe folder>/Content/images/logo.png`. The setting also applies to `RenderingOptions.FallbackFontPaths`, shader files loaded with `LoadFromFileAsync`, and an `AsepriteClipLoader` taken from dependency injection (it is registered as transient; one created with `new` needs the options passed in).
+
+Saves and entity serialization are the exception: they write files, so they stay relative to the working directory.
 
 ---
 
@@ -1464,11 +1509,29 @@ var (tx, ty) = tilemap.WorldToTile(player.X, player.Y, layer, camera.Position);
 var (wx, wy) = tilemap.TileToWorld(tx, ty, layer);
 ~~~
 - UI framework: canvas (updated, rendered and fed input by the engine), buttons with icons and pressed offsets, labels, outline and shadow text, cap-height centring, scroll views
-- World pause: `World.IsPaused` freezes update and fixed-update systems and behaviors; opt back in with `RunsWhenPaused`
+- World pause: `World.IsPaused` freezes update and fixed-update systems and behaviors; opt back in with `RunsWhenPaused`. Sound effects can pause with the world too: `world.GetSystem<AudioSystem>()!.PauseSoundsWhenWorldPaused = true` (music keeps playing; sounds you paused yourself stay paused)
 - Timing helpers: `GameTimer` (one-shot or repeating) and `Cooldown`
+- Lifetime: `LifetimeComponent` destroys its entity after `Duration` seconds (bullets, effects, pickups)
+- Position tween: `PositionTweenComponent` moves an entity from `From` (or where it is now) to `To` with easing, delay, loop or ping-pong, `OnComplete` and `DestroyOnComplete`
 - Curves: `BezierCurve` and `CurvePath` for constant-speed movement along paths
 - Parallax backgrounds: `ParallaxBackground` with tiled, auto-scrolling layers
-- Atlas sprites: `SpriteComponent.SetRegion(atlas, "name")`
+- Atlas sprites: `SpriteComponent.SetRegion(atlas, "name")` and `UIImage.FromRegion(region, position)`
+
+**Moving things without physics**
+
+There is no built-in velocity component, because velocity already means something on physics bodies and character controllers. For simple movement, write a `Behavior`:
+
+~~~csharp
+public class Drift : Behavior
+{
+    public Vector2 Velocity { get; set; }
+
+    public override void Update(GameTime gameTime)
+    {
+        Entity.GetComponent<TransformComponent>()!.Translate(Velocity * (float)gameTime.DeltaTime);
+    }
+}
+~~~
 
 ### Developer Experience
 - `ISaveData`: JSON save files in the per-user data folder, written atomically, with defaults for missing or corrupt files, and `TrySave` for saving without a try/catch

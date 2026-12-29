@@ -300,7 +300,7 @@ public abstract class Behavior
     /// protected override void OnAdded()
     /// {
     ///     _transform = Entity.GetRequiredComponent&lt;TransformComponent&gt;();
-    ///     _velocity  = Entity.GetComponent&lt;VelocityComponent&gt;();
+    ///     _sprite    = Entity.GetComponent&lt;SpriteComponent&gt;();
     /// }
     /// </code>
     /// </example>

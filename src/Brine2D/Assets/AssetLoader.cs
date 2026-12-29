@@ -41,7 +41,7 @@ internal sealed class AssetLoader : IAssetLoader, IDisposable
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
         path = AssetCache.NormalizePath(path);
         return await GetOrLoadCoreAsync(
-            RefCountKey.ForTexture(path, scaleMode),
+            RefCountKey.ForTexture(AssetCache.ToKey(path), scaleMode),
             ct => _cache.GetOrLoadTextureAsync(path, scaleMode, ct),
             cancellationToken).ConfigureAwait(false);
     }
@@ -52,7 +52,7 @@ internal sealed class AssetLoader : IAssetLoader, IDisposable
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
         path = AssetCache.NormalizePath(path);
         return await GetOrLoadCoreAsync(
-            RefCountKey.ForSound(path),
+            RefCountKey.ForSound(AssetCache.ToKey(path)),
             ct => _cache.GetOrLoadSoundAsync(path, ct),
             cancellationToken).ConfigureAwait(false);
     }
@@ -63,7 +63,7 @@ internal sealed class AssetLoader : IAssetLoader, IDisposable
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
         path = AssetCache.NormalizePath(path);
         return await GetOrLoadCoreAsync(
-            RefCountKey.ForMusic(path),
+            RefCountKey.ForMusic(AssetCache.ToKey(path)),
             ct => _cache.GetOrLoadMusicAsync(path, ct),
             cancellationToken).ConfigureAwait(false);
     }
@@ -75,7 +75,7 @@ internal sealed class AssetLoader : IAssetLoader, IDisposable
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(size);
         path = AssetCache.NormalizePath(path);
         return await GetOrLoadCoreAsync(
-            RefCountKey.ForFont(path, size),
+            RefCountKey.ForFont(AssetCache.ToKey(path), size),
             ct => _cache.GetOrLoadFontAsync(path, size, ct),
             cancellationToken).ConfigureAwait(false);
     }
@@ -85,7 +85,7 @@ internal sealed class AssetLoader : IAssetLoader, IDisposable
         ThrowIfDisposed();
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
         path = AssetCache.NormalizePath(path);
-        return ReleaseCoreRef(RefCountKey.ForTexture(path, scaleMode));
+        return ReleaseCoreRef(RefCountKey.ForTexture(AssetCache.ToKey(path), scaleMode));
     }
 
     public bool ReleaseSound(string path)
@@ -93,7 +93,7 @@ internal sealed class AssetLoader : IAssetLoader, IDisposable
         ThrowIfDisposed();
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
         path = AssetCache.NormalizePath(path);
-        return ReleaseCoreRef(RefCountKey.ForSound(path));
+        return ReleaseCoreRef(RefCountKey.ForSound(AssetCache.ToKey(path)));
     }
 
     public bool ReleaseMusic(string path)
@@ -101,7 +101,7 @@ internal sealed class AssetLoader : IAssetLoader, IDisposable
         ThrowIfDisposed();
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
         path = AssetCache.NormalizePath(path);
-        return ReleaseCoreRef(RefCountKey.ForMusic(path));
+        return ReleaseCoreRef(RefCountKey.ForMusic(AssetCache.ToKey(path)));
     }
 
     public bool ReleaseFont(string path, int size)
@@ -110,7 +110,7 @@ internal sealed class AssetLoader : IAssetLoader, IDisposable
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(size);
         path = AssetCache.NormalizePath(path);
-        return ReleaseCoreRef(RefCountKey.ForFont(path, size));
+        return ReleaseCoreRef(RefCountKey.ForFont(AssetCache.ToKey(path), size));
     }
 
     public async Task PreloadAsync(

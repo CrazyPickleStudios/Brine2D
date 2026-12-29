@@ -3,10 +3,13 @@ using Brine2D.Audio;
 using Brine2D.Core;
 using Brine2D.ECS;
 using Brine2D.Engine;
+using Brine2D.Engine.Transitions;
 using Brine2D.Hosting;
 using Brine2D.Input;
 using Brine2D.Rendering;
 using Brine2D.Systems.Audio;
+using Brine2D.Systems.Lifetime;
+using Brine2D.Systems.Tween;
 using Brine2D.Systems.Physics;
 using Brine2D.Systems.Rendering;
 using Brine2D.Threading;
@@ -541,6 +544,248 @@ public class SceneManagerTests : TestBase
     }
 #pragma warning restore CS0618
 
+    [Fact]
+    public async Task LoadInitialSceneAsync_DefaultConfiguration_RegistersLifetimeSystem()
+    {
+        var world = Substitute.For<IEntityWorld>();
+        await using var manager = CreateManager(
+            CreateScopeFactory(services => services.AddScoped(_ => world), typeof(SimpleScene)),
+            worldConfig: new SceneWorldConfiguration(null, FrozenSet<Type>.Empty));
+
+        await manager.LoadInitialSceneAsync<SimpleScene>(null, CancellationToken.None);
+
+        world.Received(1).AddSystem<LifetimeSystem>(Arg.Any<Action<LifetimeSystem>?>());
+    }
+
+    [Fact]
+    public async Task LoadInitialSceneAsync_LifetimeSystemExcluded_DoesNotRegisterIt()
+    {
+        var world = Substitute.For<IEntityWorld>();
+        await using var manager = CreateManager(
+            CreateScopeFactory(services => services.AddScoped(_ => world), typeof(SimpleScene)),
+            worldConfig: new SceneWorldConfiguration(null, new[] { typeof(LifetimeSystem) }.ToFrozenSet()));
+
+        await manager.LoadInitialSceneAsync<SimpleScene>(null, CancellationToken.None);
+
+        world.DidNotReceive().AddSystem<LifetimeSystem>(Arg.Any<Action<LifetimeSystem>?>());
+    }
+
+    [Fact]
+    public async Task LoadInitialSceneAsync_DefaultConfiguration_RegistersPositionTweenSystem()
+    {
+        var world = Substitute.For<IEntityWorld>();
+        await using var manager = CreateManager(
+            CreateScopeFactory(services => services.AddScoped(_ => world), typeof(SimpleScene)),
+            worldConfig: new SceneWorldConfiguration(null, FrozenSet<Type>.Empty));
+
+        await manager.LoadInitialSceneAsync<SimpleScene>(null, CancellationToken.None);
+
+        world.Received(1).AddSystem<PositionTweenSystem>(Arg.Any<Action<PositionTweenSystem>?>());
+    }
+
+    [Fact]
+    public async Task LoadInitialSceneAsync_PositionTweenSystemExcluded_DoesNotRegisterIt()
+    {
+        var world = Substitute.For<IEntityWorld>();
+        await using var manager = CreateManager(
+            CreateScopeFactory(services => services.AddScoped(_ => world), typeof(SimpleScene)),
+            worldConfig: new SceneWorldConfiguration(null, new[] { typeof(PositionTweenSystem) }.ToFrozenSet()));
+
+        await manager.LoadInitialSceneAsync<SimpleScene>(null, CancellationToken.None);
+
+        world.DidNotReceive().AddSystem<PositionTweenSystem>(Arg.Any<Action<PositionTweenSystem>?>());
+    }
+
+    [Fact]
+    public async Task LoadScene_WithFadeTransition_KeepsOutgoingSceneUntilScreenIsCovered()
+    {
+        await using var manager = CreateManager(CreateScopeFactory(typeof(TrackingScene), typeof(SimpleScene)));
+        await manager.LoadInitialSceneAsync<TrackingScene>(null, CancellationToken.None);
+        var first = Assert.IsType<TrackingScene>(manager.CurrentScene);
+
+        manager.LoadScene<SimpleScene>(new FadeTransition(1f));
+        var load = ((ISceneLoop)manager).ActiveLoadTask!;
+        await Task.Delay(50);
+
+        Assert.False(load.IsCompleted);
+        Assert.False(first.ExitCalled);
+        Assert.False(first.UnloadCalled);
+        Assert.Null(manager.CurrentScene);
+
+        manager.Update(new GameTime(TimeSpan.Zero, TimeSpan.FromSeconds(0.6)));
+        await load.WaitAsync(TimeSpan.FromSeconds(5));
+
+        Assert.True(first.ExitCalled);
+        Assert.True(first.UnloadCalled);
+        Assert.IsType<SimpleScene>(manager.CurrentScene);
+    }
+
+    [Fact]
+    public async Task Render_WithFadeTransitionInFirstHalf_DrawsOutgoingScene()
+    {
+        await using var manager = CreateManager(CreateScopeFactory(typeof(TrackingScene), typeof(SimpleScene)));
+        await manager.LoadInitialSceneAsync<TrackingScene>(null, CancellationToken.None);
+        var first = Assert.IsType<TrackingScene>(manager.CurrentScene);
+        manager.LoadScene<SimpleScene>(new FadeTransition(1f));
+        var load = ((ISceneLoop)manager).ActiveLoadTask!;
+        var frame = new GameTime(TimeSpan.Zero, TimeSpan.FromSeconds(0.1));
+
+        manager.Update(frame);
+        manager.Render(frame);
+
+        Assert.Equal(1, first.RenderCount);
+
+        manager.Update(new GameTime(TimeSpan.Zero, TimeSpan.FromSeconds(0.5)));
+        await load.WaitAsync(TimeSpan.FromSeconds(5));
+        manager.Render(frame);
+
+        Assert.Equal(1, first.RenderCount);
+    }
+
+    [Fact]
+    public async Task Update_WithFadeTransitionInFirstHalf_DoesNotUpdateOutgoingScene()
+    {
+        var world = Substitute.For<IEntityWorld>();
+        await using var manager = CreateManager(
+            CreateScopeFactory(services => services.AddScoped(_ => world), typeof(TrackingScene), typeof(SimpleScene)));
+        await manager.LoadInitialSceneAsync<TrackingScene>(null, CancellationToken.None);
+        manager.LoadScene<SimpleScene>(new FadeTransition(1f));
+
+        manager.Update(new GameTime(TimeSpan.Zero, TimeSpan.FromSeconds(0.1)));
+
+        world.DidNotReceive().Update(Arg.Any<GameTime>());
+    }
+
+    [Fact]
+    public async Task LoadScene_TransitionWithoutOutgoingSceneSupport_DoesNotWait()
+    {
+        await using var manager = CreateManager(CreateScopeFactory(typeof(TrackingScene), typeof(SimpleScene)));
+        await manager.LoadInitialSceneAsync<TrackingScene>(null, CancellationToken.None);
+        var first = Assert.IsType<TrackingScene>(manager.CurrentScene);
+
+        manager.LoadScene<SimpleScene>(new CutTransition());
+        await ((ISceneLoop)manager).ActiveLoadTask!.WaitAsync(TimeSpan.FromSeconds(5));
+        manager.Render(new GameTime(TimeSpan.Zero, TimeSpan.FromSeconds(0.1)));
+
+        Assert.True(first.UnloadCalled);
+        Assert.Equal(0, first.RenderCount);
+        Assert.IsType<SimpleScene>(manager.CurrentScene);
+    }
+
+    [Fact]
+    public async Task DisposeAsync_WhileWaitingForTransitionCover_TearsDownOutgoingScene()
+    {
+        var manager = CreateManager(CreateScopeFactory(typeof(TrackingScene), typeof(SimpleScene)));
+        await manager.LoadInitialSceneAsync<TrackingScene>(null, CancellationToken.None);
+        var first = Assert.IsType<TrackingScene>(manager.CurrentScene);
+        manager.LoadScene<SimpleScene>(new FadeTransition(1f));
+        var load = ((ISceneLoop)manager).ActiveLoadTask!;
+        await Task.Delay(50);
+
+        await manager.DisposeAsync();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => load);
+        Assert.True(first.UnloadCalled);
+        Assert.Null(manager.CurrentScene);
+    }
+
+    [Fact]
+    public async Task Render_DrawsTransitionAfterSceneUI()
+    {
+        var log = new List<string>();
+        var renderer = Substitute.For<IRenderer>();
+        renderer.When(r => r.BeginUIPhase()).Do(_ => log.Add("BeginUIPhase"));
+        renderer.When(r => r.EndFrame()).Do(_ => log.Add("EndFrame"));
+        var transition = new RecordingTransition(log) { ShowsOutgoingScene = true };
+        await using var manager = CreateManager(CreateScopeFactory(typeof(OverlayScene), typeof(SimpleScene)), renderer: renderer);
+        await manager.LoadInitialSceneAsync<OverlayScene>(_ => new OverlayScene(log, renderer), CancellationToken.None);
+        manager.LoadScene<SimpleScene>(transition);
+        await Task.Delay(50);
+        log.Clear();
+
+        manager.Render(default);
+
+        Assert.Equal(
+            new[] { "OnRender", "OnRenderOverlay", "BeginUIPhase", "OnRenderUI", "Transition", "EndFrame" },
+            log);
+    }
+
+    [Fact]
+    public async Task Render_DrawsTransitionAfterSceneCanvas()
+    {
+        var log = new List<string>();
+        var input = CreateMouseInput(Vector2.Zero);
+        var renderer = Substitute.For<IRenderer>();
+        var component = Substitute.For<IUIComponent>();
+        component.Visible.Returns(true);
+        component.When(c => c.Render(Arg.Any<IRenderer>())).Do(_ => log.Add("Canvas"));
+        var transition = new RecordingTransition(log) { ShowsOutgoingScene = true };
+        await using var manager = CreateManager(
+            CreateScopeFactory(s => s.AddScoped(_ => new UICanvas(input)), typeof(OverlayScene), typeof(SimpleScene)),
+            renderer: renderer,
+            input: input);
+        await manager.LoadInitialSceneAsync<OverlayScene>(
+            sp => { sp.GetRequiredService<UICanvas>().Add(component); return new OverlayScene(log, renderer); },
+            CancellationToken.None);
+        manager.LoadScene<SimpleScene>(transition);
+        await Task.Delay(50);
+        log.Clear();
+
+        manager.Render(default);
+
+        Assert.Equal(new[] { "OnRender", "OnRenderOverlay", "Canvas", "OnRenderUI", "Transition" }, log);
+    }
+
+    [Fact]
+    public async Task Render_DrawsTransitionInUIPhase_WhenNoSceneIsActive()
+    {
+        var log = new List<string>();
+        var renderer = Substitute.For<IRenderer>();
+        renderer.When(r => r.BeginUIPhase()).Do(_ => log.Add("BeginUIPhase"));
+        var transition = new RecordingTransition(log);
+        var gate = new TaskCompletionSource();
+        await using var manager = CreateManager(
+            CreateScopeFactory(services => services.AddScoped(_ => new GatedScene(gate.Task)), typeof(SimpleScene)),
+            renderer: renderer);
+        await manager.LoadInitialSceneAsync<SimpleScene>(null, CancellationToken.None);
+        manager.LoadScene<GatedScene>(transition);
+        var load = ((ISceneLoop)manager).ActiveLoadTask!;
+        await Task.Delay(50);
+        log.Clear();
+
+        manager.Render(default);
+
+        Assert.Equal(new[] { "BeginUIPhase", "Transition" }, log);
+        gate.SetResult();
+        await load.WaitAsync(TimeSpan.FromSeconds(5));
+    }
+
+    private sealed class RecordingTransition(List<string> log) : ISceneTransition
+    {
+        public float Duration => 1f;
+        public bool IsComplete => false;
+        public float Progress => 0f;
+        public bool ShowsOutgoingScene { get; init; }
+        public void Begin() { }
+        public void Update(GameTime gameTime) { }
+        public void Render(IRenderer renderer) => log.Add("Transition");
+    }
+
+    private sealed class GatedScene(Task gate) : Scene
+    {
+        protected internal override Task OnLoadAsync(CancellationToken ct, IProgress<float>? progress = null) => gate;
+    }
+
+    private sealed class CutTransition : ISceneTransition
+    {
+        public float Duration => 1f;
+        public bool IsComplete => false;
+        public float Progress => 0f;
+        public void Begin() { }
+        public void Update(GameTime gameTime) { }
+        public void Render(IRenderer renderer) { }
+    }
+
     private SceneManager CreateManager(
         IServiceScopeFactory scopeFactory,
         IMainThreadDispatcher? dispatcher = null,
@@ -667,6 +912,9 @@ public class SceneManagerTests : TestBase
         public bool ExitCalled { get; private set; }
         public bool UnloadCalled { get; private set; }
         public bool LoadCalledBeforeEnter { get; private set; }
+        public int RenderCount { get; private set; }
+
+        protected internal override void OnRender(GameTime gameTime) => RenderCount++;
 
         protected internal override Task OnLoadAsync(CancellationToken ct, IProgress<float>? progress = null)
         {

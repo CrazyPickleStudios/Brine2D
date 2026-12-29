@@ -7,6 +7,8 @@ using Brine2D.Input;
 using Brine2D.Rendering;
 using Brine2D.Systems.Animation;
 using Brine2D.Systems.Audio;
+using Brine2D.Systems.Lifetime;
+using Brine2D.Systems.Tween;
 using Brine2D.Systems.Physics;
 using Brine2D.Systems.Rendering;
 using Brine2D.Threading;
@@ -24,6 +26,7 @@ internal sealed class SceneManager : ISceneManager, ISceneLoop, IAsyncDisposable
     private const float ProgressComplete = 1.0f;
     private const float ProgressSceneCreated = 0.3f;
     private const float ProgressAssetsLoading = 0.5f;
+    private const int OutgoingSceneWaitMs = 8;
 
     /// <remarks>
     ///     Add new default systems here; they are not discovered automatically.
@@ -42,6 +45,8 @@ internal sealed class SceneManager : ISceneManager, ISceneLoop, IAsyncDisposable
         (typeof(Box2DPhysicsSystem),    static w => w.AddSystem<Box2DPhysicsSystem>()),
         (typeof(AudioSystem),           static w => w.AddSystem<AudioSystem>()),
         (typeof(CameraSystem),          static w => w.AddSystem<CameraSystem>()),
+        (typeof(LifetimeSystem),        static w => w.AddSystem<LifetimeSystem>()),
+        (typeof(PositionTweenSystem),   static w => w.AddSystem<PositionTweenSystem>()),
         (typeof(DebugRenderer),         static w => w.AddSystem<DebugRenderer>(static d => d.IsEnabled = false)),
     ];
 
@@ -59,6 +64,11 @@ internal sealed class SceneManager : ISceneManager, ISceneLoop, IAsyncDisposable
 
     private LoadingScene? _activeLoadingScreen;
     private ISceneTransition? _activeTransition;
+
+    // Main-thread only. The scene being transitioned away from stays here, rendered but not updated,
+    // while the transition reports ShowsOutgoingScene. Cleared on the main thread before teardown.
+    private Scene? _outgoingScene;
+    private UICanvas? _outgoingCanvas;
     private IServiceScope? _currentSceneScope;
     private readonly bool _autoWireCanvas;
     private UICanvas? _sceneCanvas;
@@ -364,8 +374,16 @@ internal sealed class SceneManager : ISceneManager, ISceneLoop, IAsyncDisposable
 
         // Loading screens replace the scene visually. When a transition is active alongside
         // a loading screen, only the loading screen renders beneath the transition overlay.
+        // While the transition still shows the outgoing scene, that scene takes precedence.
         SceneBase? activeScene = null;
-        if (_activeLoadingScreen != null)
+        var outgoingScene = GetVisibleOutgoingScene();
+        if (outgoingScene != null)
+        {
+            activeScene = outgoingScene;
+            outgoingScene.World.Render(renderer, gameTime);
+            outgoingScene.OnRender(gameTime);
+        }
+        else if (_activeLoadingScreen != null)
         {
             activeScene = _activeLoadingScreen;
             _activeLoadingScreen.OnRender(gameTime);
@@ -383,13 +401,29 @@ internal sealed class SceneManager : ISceneManager, ISceneLoop, IAsyncDisposable
         renderer.EndFrame();
     }
 
+    private Scene? GetVisibleOutgoingScene() =>
+        _activeTransition is { ShowsOutgoingScene: true } ? _outgoingScene : null;
+
+    private Task ReleaseOutgoingSceneAsync() =>
+        _mainThreadDispatcher.RunOnMainThreadAsync(() =>
+        {
+            _outgoingScene = null;
+            _outgoingCanvas = null;
+        }, CancellationToken.None);
+
+    private static async Task WaitForOutgoingSceneHiddenAsync(ISceneTransition transition, CancellationToken ct)
+    {
+        while (transition.ShowsOutgoingScene && !transition.IsComplete)
+            await Task.Delay(OutgoingSceneWaitMs, ct);
+    }
+
     /// <summary>
     /// UI phase: runs after the scaled frame has been presented, so UI is rasterized at the native
     /// window resolution. The camera is cleared so UI is drawn in screen space.
     /// </summary>
     private void RenderUI(IRenderer renderer, SceneBase? scene, GameTime gameTime)
     {
-        if (scene == null)
+        if (scene == null && _activeTransition == null)
             return;
 
         renderer.BeginUIPhase();
@@ -398,10 +432,17 @@ internal sealed class SceneManager : ISceneManager, ISceneLoop, IAsyncDisposable
         renderer.Camera = null;
         try
         {
-            if (ReferenceEquals(scene, _currentScene))
-                _sceneCanvas?.Render(renderer);
+            if (scene != null)
+            {
+                if (ReferenceEquals(scene, _currentScene))
+                    _sceneCanvas?.Render(renderer);
+                else if (ReferenceEquals(scene, _outgoingScene))
+                    _outgoingCanvas?.Render(renderer);
 
-            scene.OnRenderUI(gameTime);
+                scene.OnRenderUI(gameTime);
+            }
+
+            _activeTransition?.Render(renderer);
         }
         finally
         {
@@ -415,15 +456,14 @@ internal sealed class SceneManager : ISceneManager, ISceneLoop, IAsyncDisposable
     /// </summary>
     private void RenderOverlay(IRenderer renderer, SceneBase? scene, GameTime gameTime)
     {
-        if (scene == null && _activeTransition == null)
+        if (scene == null)
             return;
 
         var camera = renderer.Camera;
         renderer.Camera = null;
         try
         {
-            scene?.OnRenderOverlay(gameTime);
-            _activeTransition?.Render(renderer);
+            scene.OnRenderOverlay(gameTime);
         }
         finally
         {
@@ -666,6 +706,12 @@ internal sealed class SceneManager : ISceneManager, ISceneLoop, IAsyncDisposable
             }
 
             previousScene = CurrentScene;
+            if (transition != null && previousScene != null)
+            {
+                _outgoingScene = previousScene;
+                _outgoingCanvas = _sceneCanvas;
+            }
+
             CurrentScene = null;
             UnbindSceneCanvas();
 
@@ -715,8 +761,13 @@ internal sealed class SceneManager : ISceneManager, ISceneLoop, IAsyncDisposable
                 // avoiding unnecessary unload/reload cycles during the transition.
                 await newScene.OnLoadAsync(ct, sceneProgress);
 
+                // Keep the outgoing scene on screen until the transition has covered it.
+                if (transition != null)
+                    await WaitForOutgoingSceneHiddenAsync(transition, ct);
+
                 if (previousScene != null)
                 {
+                    await ReleaseOutgoingSceneAsync();
                     _logger.LogDebug("Tearing down previous scene: {SceneName}", previousScene.GetType().Name);
                     await TeardownSceneAsync(previousScene, wasEntered: true, ct);
                     previousScene = null;
@@ -772,6 +823,7 @@ internal sealed class SceneManager : ISceneManager, ISceneLoop, IAsyncDisposable
 
             if (previousScene != null)
             {
+                await ReleaseOutgoingSceneAsync();
                 try { await TeardownSceneAsync(previousScene, wasEntered: true); }
                 catch (Exception teardownEx)
                 {

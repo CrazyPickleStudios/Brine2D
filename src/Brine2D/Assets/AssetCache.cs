@@ -1,5 +1,6 @@
 using Brine2D.Audio;
 using Brine2D.Rendering;
+using Brine2D.Rendering.TextureAtlas;
 using Microsoft.Extensions.Logging;
 using System.Buffers;
 using System.Collections.Concurrent;
@@ -54,6 +55,7 @@ internal sealed class AssetCache : IAsyncDisposable
         public List<ISoundEffect>? Sounds;
         public List<IMusic>? Music;
         public List<IFont>? Fonts;
+        public List<ITextureAtlasCollection>? Atlases;
     }
 
     private readonly ILogger<AssetCache> _logger;
@@ -62,11 +64,13 @@ internal sealed class AssetCache : IAsyncDisposable
     private readonly IMusicLoader _musicLoader;
     private readonly IFontLoader _fontLoader;
     private readonly AssetOptions _options;
+    private readonly Func<ITextureAtlasBuilder>? _atlasBuilderFactory;
 
     private readonly TypedCache<(string Path, TextureScaleMode Scale), ITexture> _textures;
     private readonly TypedCache<string, ISoundEffect>                            _sounds;
     private readonly TypedCache<string, IMusic>                                  _music;
     private readonly TypedCache<(string Path, int Size), IFont>                  _fonts;
+    private readonly TypedCache<string, ITextureAtlasCollection>                 _atlases;
 
     private readonly HashSet<AssetManifest> _trackedManifests = new();
     private readonly Dictionary<RefCountKey, int> _refCounts = new();
@@ -88,7 +92,8 @@ internal sealed class AssetCache : IAsyncDisposable
         ISoundLoader soundLoader,
         IMusicLoader musicLoader,
         IFontLoader fontLoader,
-        AssetOptions? options = null)
+        AssetOptions? options = null,
+        Func<ITextureAtlasBuilder>? atlasBuilderFactory = null)
     {
         ArgumentNullException.ThrowIfNull(logger);
         ArgumentNullException.ThrowIfNull(textureLoader);
@@ -102,15 +107,17 @@ internal sealed class AssetCache : IAsyncDisposable
         _musicLoader = musicLoader;
         _fontLoader = fontLoader;
         _options = options ?? new AssetOptions();
+        _atlasBuilderFactory = atlasBuilderFactory;
 
         _textures = new(textureLoader.UnloadTexture, k => RefCountKey.ForTexture(k.Path, k.Scale));
         _sounds = new(soundLoader.UnloadSound, RefCountKey.ForSound);
         _music = new(musicLoader.UnloadMusic, RefCountKey.ForMusic);
         _fonts = new(fontLoader.UnloadFont, k => RefCountKey.ForFont(k.Path, k.Size));
+        _atlases = new(static atlas => atlas.Dispose(), RefCountKey.ForAtlas);
     }
 
-    // Paths are lowercased for case-insensitive caching. On case-sensitive file systems,
-    // asset files must use lowercase names.
+    // Cleans separators and dot segments while preserving case and a leading root, so the result
+    // can be opened as-is on case-sensitive file systems. Use ToKey for cache identity.
     internal static string NormalizePath(string path)
     {
         if (path.Length == 0)
@@ -124,18 +131,17 @@ internal sealed class AssetCache : IAsyncDisposable
         }
 
         if (!path.Contains('\\')
-            && path[0] != '/'
             && path[^1] != '/'
             && !path.Contains("//", StringComparison.Ordinal)
             && !path.Contains("./", StringComparison.Ordinal)
             && !path.EndsWith('.'))
         {
-            return LowerInvariantIfNeeded(path);
+            return path;
         }
 
         var normalized = path.Contains('\\') ? path.Replace('\\', '/') : path;
-        normalized = normalized.TrimStart('/');
-        normalized = normalized.TrimEnd('/');
+        var rooted = normalized[0] == '/';
+        normalized = normalized.Trim('/');
 
         if (normalized.Length == 0)
             throw new ArgumentException($"Asset path '{path}' resolves to an empty path.", nameof(path));
@@ -144,7 +150,7 @@ internal sealed class AssetCache : IAsyncDisposable
             && !normalized.Contains("./", StringComparison.Ordinal)
             && !normalized.EndsWith('.'))
         {
-            return LowerInvariantIfNeeded(normalized);
+            return rooted ? "/" + normalized : normalized;
         }
 
         var segments = normalized.Split('/', StringSplitOptions.RemoveEmptyEntries);
@@ -168,7 +174,8 @@ internal sealed class AssetCache : IAsyncDisposable
             if (resultCount == 0)
                 throw new ArgumentException($"Asset path '{path}' resolves to an empty path.", nameof(path));
 
-            return LowerInvariantIfNeeded(string.Join('/', result.AsSpan(0, resultCount)));
+            var joined = string.Join('/', result.AsSpan(0, resultCount));
+            return rooted ? "/" + joined : joined;
         }
         finally
         {
@@ -176,15 +183,19 @@ internal sealed class AssetCache : IAsyncDisposable
         }
     }
 
-    private static string LowerInvariantIfNeeded(string value)
+    /// <summary>
+    /// Case-insensitive cache identity for a path returned by <see cref="NormalizePath"/>.
+    /// Never use the result to open a file; it loses the original casing.
+    /// </summary>
+    internal static string ToKey(string normalizedPath)
     {
-        foreach (var c in value.AsSpan())
+        foreach (var c in normalizedPath.AsSpan())
         {
             if (char.IsUpper(c))
-                return value.ToLowerInvariant();
+                return normalizedPath.ToLowerInvariant();
         }
 
-        return value;
+        return normalizedPath;
     }
 
     private void IncrementDirectRef(RefCountKey key)
@@ -212,7 +223,7 @@ internal sealed class AssetCache : IAsyncDisposable
         CancellationToken cancellationToken = default)
     {
         return GetOrLoadAsync(
-            (path, scaleMode), _textures,
+            (ToKey(path), scaleMode), _textures,
             ct => _textureLoader.LoadTextureAsync(path, scaleMode, ct),
             cancellationToken);
     }
@@ -222,7 +233,7 @@ internal sealed class AssetCache : IAsyncDisposable
         CancellationToken cancellationToken = default)
     {
         return GetOrLoadAsync(
-            path, _sounds,
+            ToKey(path), _sounds,
             ct => _soundLoader.LoadSoundAsync(path, ct),
             cancellationToken);
     }
@@ -232,7 +243,7 @@ internal sealed class AssetCache : IAsyncDisposable
         CancellationToken cancellationToken = default)
     {
         return GetOrLoadAsync(
-            path, _music,
+            ToKey(path), _music,
             ct => _musicLoader.LoadMusicAsync(path, ct),
             cancellationToken);
     }
@@ -243,8 +254,36 @@ internal sealed class AssetCache : IAsyncDisposable
         CancellationToken cancellationToken = default)
     {
         return GetOrLoadAsync(
-            (path, size), _fonts,
+            (ToKey(path), size), _fonts,
             ct => _fontLoader.LoadFontAsync(path, size, ct),
+            cancellationToken);
+    }
+
+    /// <summary>
+    /// Returns the atlas registered under <paramref name="name"/>, joins an in-flight build, or builds it
+    /// with <paramref name="configure"/>. The name is the identity: a later request with a different
+    /// configuration gets the atlas that was built first.
+    /// </summary>
+    internal Task<ITextureAtlasCollection> GetOrLoadAtlasAsync(
+        string name,
+        Action<ITextureAtlasBuilder> configure,
+        CancellationToken cancellationToken = default)
+    {
+        return GetOrLoadAsync(
+            ToKey(name), _atlases,
+            ct =>
+            {
+                if (_atlasBuilderFactory is null)
+                {
+                    throw new InvalidOperationException(
+                        $"Atlas '{name}' cannot be built because texture atlasing is not registered. " +
+                        "Call services.AddTextureAtlasing() when configuring the game.");
+                }
+
+                var builder = _atlasBuilderFactory().WithName(name);
+                configure(builder);
+                return builder.BuildAsync(ct);
+            },
             cancellationToken);
     }
 
@@ -363,7 +402,7 @@ internal sealed class AssetCache : IAsyncDisposable
     {
         ThrowIfDisposed();
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
-        path = NormalizePath(path);
+        path = ToKey(NormalizePath(path));
         lock (_stateLock) { return _textures.Loaded.TryGetValue((path, scaleMode), out texture!); }
     }
 
@@ -374,7 +413,7 @@ internal sealed class AssetCache : IAsyncDisposable
     {
         ThrowIfDisposed();
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
-        path = NormalizePath(path);
+        path = ToKey(NormalizePath(path));
         lock (_stateLock) { return _sounds.Loaded.TryGetValue(path, out sound!); }
     }
 
@@ -382,7 +421,7 @@ internal sealed class AssetCache : IAsyncDisposable
     {
         ThrowIfDisposed();
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
-        path = NormalizePath(path);
+        path = ToKey(NormalizePath(path));
         lock (_stateLock) { return _music.Loaded.TryGetValue(path, out music!); }
     }
 
@@ -391,8 +430,15 @@ internal sealed class AssetCache : IAsyncDisposable
         ThrowIfDisposed();
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(size);
-        path = NormalizePath(path);
+        path = ToKey(NormalizePath(path));
         lock (_stateLock) { return _fonts.Loaded.TryGetValue((path, size), out font!); }
+    }
+
+    internal bool TryGetAtlas(string name, [NotNullWhen(true)] out ITextureAtlasCollection? atlas)
+    {
+        ThrowIfDisposed();
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        lock (_stateLock) { return _atlases.Loaded.TryGetValue(ToKey(name), out atlas!); }
     }
 
     private bool DecrementDirectRef(RefCountKey key, ref PendingUnloads pending)
@@ -648,6 +694,11 @@ internal sealed class AssetCache : IAsyncDisposable
                 if (_fonts.TryRemove(fontKey, out var font))
                     (pending.Fonts ??= []).Add(font);
                 break;
+            case AssetType.Atlas:
+                _atlases.CancelAndRemoveInflight(key.Path);
+                if (_atlases.TryRemove(key.Path, out var atlas))
+                    (pending.Atlases ??= []).Add(atlas);
+                break;
             default:
                 Debug.Fail($"Unhandled AssetType '{key.Kind}' in CollectUnloadByRefKey.");
                 break;
@@ -661,21 +712,27 @@ internal sealed class AssetCache : IAsyncDisposable
         List<AssetManifest>? manifests;
         lock (_stateLock)
         {
-            _textures.CancelAllInflight();
-            _sounds.CancelAllInflight();
-            _music.CancelAllInflight();
-            _fonts.CancelAllInflight();
-
-            pending.Textures = _textures.DrainLoaded();
-            pending.Sounds = _sounds.DrainLoaded();
-            pending.Music = _music.DrainLoaded();
-            pending.Fonts = _fonts.DrainLoaded();
-
+            DrainAllCaches(ref pending);
             manifests = CancelPreloadsAndClearState();
         }
 
         ResetManifestRefs(manifests);
         ExecutePendingUnloads(ref pending);
+    }
+
+    private void DrainAllCaches(ref PendingUnloads pending)
+    {
+        _textures.CancelAllInflight();
+        _sounds.CancelAllInflight();
+        _music.CancelAllInflight();
+        _fonts.CancelAllInflight();
+        _atlases.CancelAllInflight();
+
+        pending.Textures = _textures.DrainLoaded();
+        pending.Sounds = _sounds.DrainLoaded();
+        pending.Music = _music.DrainLoaded();
+        pending.Fonts = _fonts.DrainLoaded();
+        pending.Atlases = _atlases.DrainLoaded();
     }
 
     /// <summary>
@@ -717,16 +774,7 @@ internal sealed class AssetCache : IAsyncDisposable
         List<AssetManifest>? manifests;
         lock (_stateLock)
         {
-            _textures.CancelAllInflight();
-            _sounds.CancelAllInflight();
-            _music.CancelAllInflight();
-            _fonts.CancelAllInflight();
-
-            pending.Textures = _textures.DrainLoaded();
-            pending.Sounds = _sounds.DrainLoaded();
-            pending.Music = _music.DrainLoaded();
-            pending.Fonts = _fonts.DrainLoaded();
-
+            DrainAllCaches(ref pending);
             manifests = CancelPreloadsAndClearState();
         }
 
@@ -762,6 +810,7 @@ internal sealed class AssetCache : IAsyncDisposable
         SafeUnloadAll(pending.Sounds, _soundLoader.UnloadSound);
         SafeUnloadAll(pending.Music, _musicLoader.UnloadMusic);
         SafeUnloadAll(pending.Fonts, _fontLoader.UnloadFont);
+        SafeUnloadAll(pending.Atlases, static atlas => atlas.Dispose());
     }
 
     private void SafeUnloadAll<T>(List<T>? values, Action<T> unload)

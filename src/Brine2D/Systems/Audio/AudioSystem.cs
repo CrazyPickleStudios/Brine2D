@@ -48,6 +48,7 @@ public sealed class AudioSystem : UpdateSystemBase, IDisposable
     private bool _hasListenerPreviousPosition;
     private bool _multipleListenersWarned;
     private int _disposed;
+    private bool _soundsPausedByWorld;
     private CachedEntityQuery<AudioSourceComponent>? _audioSourceQuery;
     private CachedEntityQuery<AudioListenerComponent>? _audioListenerQuery;
 
@@ -61,8 +62,19 @@ public sealed class AudioSystem : UpdateSystemBase, IDisposable
 
     public override bool RunsWhenPaused => true;
 
+    /// <summary>
+    /// When <see langword="true"/>, sound effects that are playing when the world pauses are paused too,
+    /// and resumed when it unpauses. Music is not affected, and neither are sounds started while the
+    /// world is paused, so a pause menu can still play its own clicks. Only the sounds this paused are
+    /// resumed: tracks paused individually (<see cref="SoundEffectSourceComponent.TriggerPause"/> or
+    /// <c>IAudioPlayer.PauseTrack</c>) or through a paused bus stay paused after the world resumes.
+    /// Defaults to <see langword="false"/>.
+    /// </summary>
+    public bool PauseSoundsWhenWorldPaused { get; set; }
+
     public override void Update(IEntityWorld world, GameTime gameTime)
     {
+        SyncWorldPause(world);
         PollStoppedTracks();
         float deltaTime = (float)gameTime.DeltaTime;
         AdvanceTrackFades(deltaTime);
@@ -592,6 +604,23 @@ public sealed class AudioSystem : UpdateSystemBase, IDisposable
         mc.IsPaused = _audio.IsMusicPaused;
     }
 
+    private void SyncWorldPause(IEntityWorld world)
+    {
+        bool shouldPause = PauseSoundsWhenWorldPaused && world.IsPaused;
+        if (shouldPause == _soundsPausedByWorld)
+            return;
+
+        _soundsPausedByWorld = shouldPause;
+
+        if (shouldPause)
+        {
+            _audio.SuspendSounds();
+            return;
+        }
+
+        _audio.ResumeSuspendedSounds();
+    }
+
     /// <summary>
     /// Detects per-bus pause transitions and syncs
     /// <see cref="SoundEffectSourceComponent.IsPaused"/> on tracked sound-effect
@@ -838,11 +867,15 @@ public sealed class AudioSystem : UpdateSystemBase, IDisposable
 
             if (_musicEntity != null)
                 _audio.StopMusic();
+
+            if (_soundsPausedByWorld)
+                _audio.ResumeSuspendedSounds();
         }
         catch (ObjectDisposedException)
         {
         }
 
+        _soundsPausedByWorld = false;
         _entityTracks.Clear();
         _trackEntities.Clear();
         _previousEnabledState.Clear();

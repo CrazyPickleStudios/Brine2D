@@ -16,6 +16,20 @@ public class AssetOptions
     [Range(1, 128, ErrorMessage = "MaxPreloadParallelism must be between 1 and 128 if specified.")]
     public int? MaxPreloadParallelism { get; set; }
 
+    /// <summary>
+    /// Folder that relative asset paths resolve against when files are opened: textures, sounds,
+    /// music, fonts, tilemaps, Aseprite files and texture-atlas inputs. <see langword="null"/>
+    /// (default) uses <see cref="AppContext.BaseDirectory"/>, where build-copied assets live.
+    /// A relative value is itself resolved against <see cref="AppContext.BaseDirectory"/>.
+    /// Rooted asset paths ignore this setting.
+    /// </summary>
+    public string? BasePath { get; set; }
+
+    internal string EffectiveBasePath
+        => string.IsNullOrWhiteSpace(BasePath)
+            ? AppContext.BaseDirectory
+            : Path.GetFullPath(BasePath, AppContext.BaseDirectory);
+
     internal int EffectiveParallelism
         => MaxPreloadParallelism ?? Math.Min(Environment.ProcessorCount * 2, 32);
 }
