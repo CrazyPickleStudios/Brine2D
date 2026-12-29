@@ -211,6 +211,21 @@ public class GameScene : Scene
         Renderer.DrawText("• Right Click - Teleport player", 100, 590, Color.Gray);
 
         // ============================================================
+        // UNICODE TEXT
+        // ============================================================
+        // CJK, right-to-left scripts and emoji come from the fallback font chain, which includes
+        // fonts installed on the system by default (see RenderingOptions.UseSystemFallbackFonts).
+        Renderer.DrawText("UNICODE TEXT:", 700, 140, Color.Yellow);
+        Renderer.DrawText("English: Hello, world!", 700, 170, Color.White);
+        Renderer.DrawText("中文: 你好，世界！", 700, 200, Color.White);
+        Renderer.DrawText("日本語: こんにちは世界", 700, 230, Color.White);
+        Renderer.DrawText("한국어: 안녕하세요 세계", 700, 260, Color.White);
+        Renderer.DrawText("Русский: Привет, мир!", 700, 290, Color.White);
+        Renderer.DrawText("Ελληνικά: Γειά σου Κόσμε", 700, 320, Color.White);
+        Renderer.DrawText("العربية: مرحبا بالعالم", 700, 350, Color.White);
+        Renderer.DrawText("Emoji: \U0001F600 \U0001F680 \U0001F3AE", 700, 380, Color.White);
+
+        // ============================================================
         // PLAYER RENDERING
         // ============================================================
         // Draw player as a simple rectangle
