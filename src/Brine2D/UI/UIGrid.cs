@@ -10,7 +10,7 @@ namespace Brine2D.UI;
 /// currently in the grid. <see cref="Size"/> is updated to fit all rows and
 /// columns on every <see cref="Render"/> call.
 /// </summary>
-public class UIGrid : IUIComponent, IAnchoredUIComponent
+public class UIGrid : IUIComponent, IAnchoredUIComponent, IUIAutoSized
 {
     public UITooltip? Tooltip { get; set; }
     public Vector2 Position { get; set; }
@@ -107,7 +107,11 @@ public class UIGrid : IUIComponent, IAnchoredUIComponent
     /// Returns the total content size including padding. Can be called before the first
     /// <see cref="Render"/> if you need sizes early.
     /// </summary>
-    public Vector2 PerformLayout()
+    public Vector2 PerformLayout() => PerformLayout(null);
+
+    void IUIAutoSized.RefreshAutoSize(IRenderer renderer) => Size = PerformLayout(renderer);
+
+    private Vector2 PerformLayout(IRenderer? renderer)
     {
         int cols = Math.Max(1, Columns);
 
@@ -116,6 +120,10 @@ public class UIGrid : IUIComponent, IAnchoredUIComponent
         foreach (var child in _children)
         {
             if (!child.Visible) continue;
+
+            if (renderer != null)
+                UIAnchorResolver.RefreshAutoSize(child, renderer);
+
             cellW = Math.Max(cellW, child.Size.X);
             cellH = Math.Max(cellH, child.Size.Y);
         }
@@ -161,7 +169,7 @@ public class UIGrid : IUIComponent, IAnchoredUIComponent
     {
         if (!Visible) return;
 
-        var contentSize = PerformLayout();
+        var contentSize = PerformLayout(renderer);
         Size = contentSize;
 
         if (BackgroundColor.HasValue)

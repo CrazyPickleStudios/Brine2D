@@ -145,6 +145,7 @@ public class UIPanel : IUIComponent, IAnchoredUIComponent
                 (anchoredChild.Anchor != UIAnchor.TopLeft || anchoredChild.AnchorOffset != Vector2.Zero))
             {
                 var saved = anchoredChild.Position;
+                UIAnchorResolver.RefreshAutoSize(anchoredChild, renderer);
                 var anchorOrigin = UIAnchorResolver.Resolve(anchoredChild.Anchor, Size.X, Size.Y, anchoredChild.Size);
                 anchoredChild.Position = Position + anchorOrigin + anchoredChild.AnchorOffset;
                 child.Render(renderer);

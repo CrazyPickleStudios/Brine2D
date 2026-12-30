@@ -1,4 +1,5 @@
-﻿using System.Numerics;
+using System.Numerics;
+using Brine2D.Rendering;
 
 namespace Brine2D.UI;
 
@@ -30,6 +31,16 @@ public static class UIAnchorResolver
             UIAnchor.BottomRight => new Vector2(screenWidth - size.X, screenHeight - size.Y),
             _ => Vector2.Zero
         };
+
+    /// <summary>
+    /// Brings the size of an auto-sized component up to date before its anchor is resolved, so the anchor
+    /// uses the current content instead of the previous frame's.
+    /// </summary>
+    internal static void RefreshAutoSize(IUIComponent component, IRenderer renderer)
+    {
+        if (component is IUIAutoSized autoSized)
+            autoSized.RefreshAutoSize(renderer);
+    }
 
     /// <summary>
     /// Returns the resolved screen-space position for an anchored component without

@@ -10,7 +10,7 @@ namespace Brine2D.UI;
 /// Use instead of <see cref="UILabel"/> when you need inline colour, bold/italic,
 /// word-wrap, or alignment.
 /// </summary>
-public class UIRichTextLabel : IUIComponent, IAnchoredUIComponent
+public class UIRichTextLabel : IUIComponent, IAnchoredUIComponent, IUIAutoSized
 {
     public UITooltip? Tooltip { get; set; }
     public Vector2 Position { get; set; }
@@ -161,15 +161,25 @@ public class UIRichTextLabel : IUIComponent, IAnchoredUIComponent
             return;
         }
 
-        var options = CreateOptions(
-            MaxWidth > 0f ? MaxWidth : null,
-            MaxHeight > 0f ? MaxHeight : null,
-            HorizontalAlign,
-            VerticalAlign);
+        var options = CreateAutoSizeOptions();
 
         _size = renderer.MeasureText(Text, options);
         renderer.DrawText(Text, Position.X, Position.Y, options);
     }
+
+    void IUIAutoSized.RefreshAutoSize(IRenderer renderer)
+    {
+        if (_hasFixedSize || string.IsNullOrEmpty(Text)) return;
+
+        _size = renderer.MeasureText(Text, CreateAutoSizeOptions());
+    }
+
+    private TextRenderOptions CreateAutoSizeOptions() =>
+        CreateOptions(
+            MaxWidth > 0f ? MaxWidth : null,
+            MaxHeight > 0f ? MaxHeight : null,
+            HorizontalAlign,
+            VerticalAlign);
 
     private void RenderInBox(IRenderer renderer)
     {

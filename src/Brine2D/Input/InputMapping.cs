@@ -172,6 +172,39 @@ internal static class InputMapping
         _                                    => GamepadButton.Unknown
     };
 
+    internal static SDL3.SDL.GamepadButton ToSDLGamepadButton(GamepadButton button) => button switch
+    {
+        GamepadButton.A             => SDL3.SDL.GamepadButton.South,
+        GamepadButton.B             => SDL3.SDL.GamepadButton.East,
+        GamepadButton.X             => SDL3.SDL.GamepadButton.West,
+        GamepadButton.Y             => SDL3.SDL.GamepadButton.North,
+        GamepadButton.Back          => SDL3.SDL.GamepadButton.Back,
+        GamepadButton.Guide         => SDL3.SDL.GamepadButton.Guide,
+        GamepadButton.Start         => SDL3.SDL.GamepadButton.Start,
+        GamepadButton.LeftStick     => SDL3.SDL.GamepadButton.LeftStick,
+        GamepadButton.RightStick    => SDL3.SDL.GamepadButton.RightStick,
+        GamepadButton.LeftShoulder  => SDL3.SDL.GamepadButton.LeftShoulder,
+        GamepadButton.RightShoulder => SDL3.SDL.GamepadButton.RightShoulder,
+        GamepadButton.DPadUp        => SDL3.SDL.GamepadButton.DPadUp,
+        GamepadButton.DPadDown      => SDL3.SDL.GamepadButton.DPadDown,
+        GamepadButton.DPadLeft      => SDL3.SDL.GamepadButton.DPadLeft,
+        GamepadButton.DPadRight     => SDL3.SDL.GamepadButton.DPadRight,
+        _                           => SDL3.SDL.GamepadButton.Invalid
+    };
+
+    internal static GamepadButtonLabel ToGamepadButtonLabel(SDL3.SDL.GamepadButtonLabel label) => label switch
+    {
+        SDL3.SDL.GamepadButtonLabel.A        => GamepadButtonLabel.A,
+        SDL3.SDL.GamepadButtonLabel.B        => GamepadButtonLabel.B,
+        SDL3.SDL.GamepadButtonLabel.X        => GamepadButtonLabel.X,
+        SDL3.SDL.GamepadButtonLabel.Y        => GamepadButtonLabel.Y,
+        SDL3.SDL.GamepadButtonLabel.Cross    => GamepadButtonLabel.Cross,
+        SDL3.SDL.GamepadButtonLabel.Circle   => GamepadButtonLabel.Circle,
+        SDL3.SDL.GamepadButtonLabel.Square   => GamepadButtonLabel.Square,
+        SDL3.SDL.GamepadButtonLabel.Triangle => GamepadButtonLabel.Triangle,
+        _                                    => GamepadButtonLabel.Unknown
+    };
+
     internal static SDL3.SDL.GamepadAxis ToSDLAxis(GamepadAxis axis) => axis switch
     {
         GamepadAxis.LeftX        => SDL3.SDL.GamepadAxis.LeftX,

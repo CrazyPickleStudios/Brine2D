@@ -19,7 +19,7 @@ public enum StackOrientation
 /// <see cref="IUIComponent.Size"/>. <see cref="Size"/> is updated to fit
 /// the content on every <see cref="Render"/> call.
 /// </summary>
-public class UIStackPanel : IUIComponent, IAnchoredUIComponent
+public class UIStackPanel : IUIComponent, IAnchoredUIComponent, IUIAutoSized
 {
     public UITooltip? Tooltip { get; set; }
     public Vector2 Position { get; set; }
@@ -109,7 +109,11 @@ public class UIStackPanel : IUIComponent, IAnchoredUIComponent
     /// Recomputes each child's position and returns the resulting content size.
     /// Can be called before the first <see cref="Render"/> if you need sizes early.
     /// </summary>
-    public Vector2 PerformLayout()
+    public Vector2 PerformLayout() => PerformLayout(null);
+
+    void IUIAutoSized.RefreshAutoSize(IRenderer renderer) => Size = PerformLayout(renderer);
+
+    private Vector2 PerformLayout(IRenderer? renderer)
     {
         float cursor = Padding;
         float crossMax = 0f;
@@ -117,6 +121,9 @@ public class UIStackPanel : IUIComponent, IAnchoredUIComponent
         foreach (var child in _children)
         {
             if (!child.Visible) continue;
+
+            if (renderer != null)
+                UIAnchorResolver.RefreshAutoSize(child, renderer);
 
             if (Orientation == StackOrientation.Vertical)
             {
@@ -154,7 +161,7 @@ public class UIStackPanel : IUIComponent, IAnchoredUIComponent
     {
         if (!Visible) return;
 
-        var contentSize = PerformLayout();
+        var contentSize = PerformLayout(renderer);
         Size = contentSize;
 
         if (BackgroundColor.HasValue)

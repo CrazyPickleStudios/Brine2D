@@ -42,6 +42,10 @@ public class HeadlessInputContextTests
     public void IsGamepadConnected_ReturnsFalse() => _ctx.IsGamepadConnected().Should().BeFalse();
 
     [Fact]
+    public void GetGamepadButtonLabel_ReturnsUnknown() =>
+        ((IInputContext)_ctx).GetGamepadButtonLabel(GamepadButton.A).Should().Be(GamepadButtonLabel.Unknown);
+
+    [Fact]
     public void IsGamepadButtonDown_ReturnsFalse() => _ctx.IsGamepadButtonDown(GamepadButton.A).Should().BeFalse();
 
     [Fact]

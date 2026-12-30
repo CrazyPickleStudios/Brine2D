@@ -5,6 +5,36 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [2.0.0-rc.12] - 2026
+
+### Added
+
+- **`IInputContext.GetGamepadButtonLabel(button, gamepadIndex)` and `GamepadButtonLabel`.** `GamepadButton` names
+  buttons by position, so `GamepadButton.A` is the bottom face button on every controller. The new method returns
+  the label printed on the controller in a slot (`A`, `B`, `X`, `Y`, `Cross`, `Circle`, `Square` or `Triangle`),
+  so prompts can say "Press B" to a Switch player and "Press Cross" to a PlayStation player. It returns `Unknown`
+  for buttons without a face label and for empty slots. It is a default interface member, so existing
+  `IInputContext` implementations still compile.
+
+### Fixed
+
+- **Centered, right-anchored and bottom-anchored labels were placed using last frame's text.** The canvas
+  resolved an anchor from `Size`, but an auto-sized `UILabel` or `UIRichTextLabel` only measured its text while
+  drawing. Changing the text (for example "Press space to start" to "Paused") drew the new text positioned for the
+  old width for one frame, and a new label was placed using a rough per-character estimate on its first frame.
+  Containers (`UICanvas`, `UIPanel`, `UIDialog`, `UITabContainer`) now re-measure auto-sized labels before
+  resolving their anchor. `UIStackPanel` and `UIGrid` do the same before laying out their children, so a label
+  whose text changes no longer leaves its neighbours in the wrong place for a frame, and an anchored stack or
+  grid is positioned from its current content instead of the previous frame's size. Fixed-size labels are
+  unchanged.
+- **A controller plugged in at launch was registered twice.** `InputContext` opened it at startup, then opened it
+  again when SDL's added event arrived, so `ConnectedGamepadCount` was too high, a second controller got the wrong
+  player index, and unplugging left a phantom controller behind. The added event is now ignored for a device that
+  is already registered. As a result, `GamepadConnectedEvent` is raised only for controllers connected while the
+  game runs. For ones already connected at startup, use `IsGamepadConnected` and `ConnectedGamepadCount`.
+
+---
+
 ## [2.0.0-rc.11] - 2026
 
 ### Fixed

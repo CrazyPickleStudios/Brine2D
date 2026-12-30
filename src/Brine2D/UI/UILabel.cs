@@ -8,7 +8,7 @@ namespace Brine2D.UI;
 /// <summary>
 /// Simple text label UI component.
 /// </summary>
-public class UILabel : IUIComponent, IAnchoredUIComponent
+public class UILabel : IUIComponent, IAnchoredUIComponent, IUIAutoSized
 {
     public UITooltip? Tooltip { get; set; }
     public Vector2 Position { get; set; }
@@ -147,10 +147,20 @@ public class UILabel : IUIComponent, IAnchoredUIComponent
             return;
         }
 
-        var options = CreateOptions(MaxWidth > 0f ? MaxWidth : null, TextAlignment.Left);
+        var options = CreateAutoSizeOptions();
         _size = renderer.MeasureText(Text, options);
         renderer.DrawText(Text, Position.X, Position.Y, options);
     }
+
+    void IUIAutoSized.RefreshAutoSize(IRenderer renderer)
+    {
+        if (_hasFixedSize || string.IsNullOrEmpty(Text)) return;
+
+        _size = renderer.MeasureText(Text, CreateAutoSizeOptions());
+    }
+
+    private TextRenderOptions CreateAutoSizeOptions() =>
+        CreateOptions(MaxWidth > 0f ? MaxWidth : null, TextAlignment.Left);
 
     private void RenderInBox(IRenderer renderer)
     {

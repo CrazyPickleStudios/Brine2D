@@ -2296,6 +2296,284 @@ public class UICanvasTests
 
     #endregion
 
+    #region Auto-sized labels — anchor uses the current text
+
+    private const float CharWidth = 10f;
+
+    private static IRenderer CreateMeasuringRenderer()
+    {
+        var renderer = Substitute.For<IRenderer>();
+        renderer.MeasureText(default(string)!).ReturnsForAnyArgs(call => new Vector2(call.Arg<string>().Length * CharWidth, 16f));
+        renderer.MeasureText(default(string)!, default(TextRenderOptions)).ReturnsForAnyArgs(call => new Vector2(call.ArgAt<string>(0).Length * CharWidth, 16f));
+        return renderer;
+    }
+
+    private static float LastDrawTextX(IRenderer renderer, string text)
+    {
+        var call = renderer.ReceivedCalls()
+            .Last(c => c.GetMethodInfo().Name == "DrawText" &&
+                       c.GetArguments() is [string, _, _, TextRenderOptions] &&
+                       (string)c.GetArguments()[0] == text);
+        return (float)call.GetArguments()[1]!;
+    }
+
+    [Fact]
+    public void UICanvas_Render_CenteredLabel_FirstFrameUsesMeasuredWidth()
+    {
+        var renderer = CreateMeasuringRenderer();
+        var canvas = CreateCanvas();
+        canvas.ScreenSize = new Vector2(800, 600);
+        canvas.Add(new UILabel("PAUSED") { Anchor = UIAnchor.TopCenter });
+
+        canvas.Render(renderer);
+
+        LastDrawTextX(renderer, "PAUSED").Should().Be((800f - 6 * CharWidth) / 2f);
+    }
+
+    [Fact]
+    public void UICanvas_Render_CenteredLabel_TextChangedBetweenFrames_CentersNewTextImmediately()
+    {
+        var renderer = CreateMeasuringRenderer();
+        var canvas = CreateCanvas();
+        canvas.ScreenSize = new Vector2(800, 600);
+        var label = new UILabel("PRESS SPACE TO START") { Anchor = UIAnchor.MiddleCenter };
+        canvas.Add(label);
+        canvas.Render(renderer);
+
+        label.Text = "PAUSED";
+        canvas.Render(renderer);
+
+        LastDrawTextX(renderer, "PAUSED").Should().Be((800f - 6 * CharWidth) / 2f);
+    }
+
+    [Fact]
+    public void UICanvas_Render_RightAnchoredLabel_TextChangedBetweenFrames_KeepsRightEdgeOnAnchor()
+    {
+        var renderer = CreateMeasuringRenderer();
+        var canvas = CreateCanvas();
+        canvas.ScreenSize = new Vector2(800, 600);
+        var label = new UILabel("SCORE 0") { Anchor = UIAnchor.TopRight };
+        canvas.Add(label);
+        canvas.Render(renderer);
+
+        label.Text = "SCORE 1200";
+        canvas.Render(renderer);
+
+        LastDrawTextX(renderer, "SCORE 1200").Should().Be(800f - 10 * CharWidth);
+    }
+
+    [Fact]
+    public void UICanvas_Render_CenteredLabel_RefreshDoesNotChangeStoredPosition()
+    {
+        var renderer = CreateMeasuringRenderer();
+        var canvas = CreateCanvas();
+        canvas.ScreenSize = new Vector2(800, 600);
+        var label = new UILabel("PAUSED", new Vector2(5, 7)) { Anchor = UIAnchor.TopCenter };
+        canvas.Add(label);
+
+        canvas.Render(renderer);
+
+        label.Position.Should().Be(new Vector2(5, 7));
+        label.Size.Should().Be(new Vector2(6 * CharWidth, 16f));
+    }
+
+    [Fact]
+    public void UICanvas_Render_CenteredRichTextLabel_TextChangedBetweenFrames_CentersNewTextImmediately()
+    {
+        var renderer = CreateMeasuringRenderer();
+        var canvas = CreateCanvas();
+        canvas.ScreenSize = new Vector2(800, 600);
+        var label = new UIRichTextLabel("PRESS SPACE TO START", Vector2.Zero) { Anchor = UIAnchor.TopCenter };
+        canvas.Add(label);
+        canvas.Render(renderer);
+
+        label.Text = "PAUSED";
+        canvas.Render(renderer);
+
+        LastDrawTextX(renderer, "PAUSED").Should().Be((800f - 6 * CharWidth) / 2f);
+    }
+
+    [Fact]
+    public void UICanvas_Render_CenteredLabelWithFixedSize_CentersTheBoxNotTheText()
+    {
+        var renderer = CreateMeasuringRenderer();
+        var canvas = CreateCanvas();
+        canvas.ScreenSize = new Vector2(800, 600);
+        var label = new UILabel("PAUSED")
+        {
+            Anchor = UIAnchor.TopCenter,
+            Size = new Vector2(200, 20),
+            TextAlignment = TextAlignment.Left
+        };
+        canvas.Add(label);
+
+        canvas.Render(renderer);
+
+        label.Size.Should().Be(new Vector2(200, 20));
+        LastDrawTextX(renderer, "PAUSED").Should().Be(300f);
+    }
+
+    [Fact]
+    public void UIPanel_Render_CenteredLabelChild_TextChangedBetweenFrames_CentersNewTextImmediately()
+    {
+        var renderer = CreateMeasuringRenderer();
+        var canvas = CreateCanvas();
+        canvas.ScreenSize = new Vector2(800, 600);
+        var panel = new UIPanel(new Vector2(100, 50), new Vector2(400, 200));
+        var label = new UILabel("PRESS SPACE TO START") { Anchor = UIAnchor.TopCenter };
+        panel.AddChild(label);
+        canvas.Add(panel);
+        canvas.Render(renderer);
+
+        label.Text = "PAUSED";
+        canvas.Render(renderer);
+
+        LastDrawTextX(renderer, "PAUSED").Should().Be(100f + (400f - 6 * CharWidth) / 2f);
+    }
+
+    [Fact]
+    public void UIDialog_Render_CenteredLabelChild_TextChangedBetweenFrames_CentersNewTextImmediately()
+    {
+        var renderer = CreateMeasuringRenderer();
+        var canvas = CreateCanvas();
+        canvas.ScreenSize = new Vector2(800, 600);
+        var dialog = new UIDialog("Title", string.Empty, new Vector2(400, 300));
+        var label = new UILabel("PRESS SPACE TO START") { Anchor = UIAnchor.TopCenter };
+        dialog.AddChild(label);
+        canvas.Add(dialog);
+        canvas.Render(renderer);
+
+        label.Text = "PAUSED";
+        canvas.Render(renderer);
+
+        LastDrawTextX(renderer, "PAUSED").Should().Be(dialog.Position.X + (400f - 6 * CharWidth) / 2f);
+    }
+
+    [Fact]
+    public void UITabContainer_Render_CenteredLabelChild_TextChangedBetweenFrames_CentersNewTextImmediately()
+    {
+        var renderer = CreateMeasuringRenderer();
+        var canvas = CreateCanvas();
+        canvas.ScreenSize = new Vector2(800, 600);
+        var tabs = new UITabContainer(new Vector2(60, 40), new Vector2(500, 300));
+        tabs.AddTab("One");
+        var label = new UILabel("PRESS SPACE TO START") { Anchor = UIAnchor.TopCenter };
+        tabs.AddComponentToTab(0, label);
+        canvas.Add(tabs);
+        canvas.Render(renderer);
+
+        label.Text = "PAUSED";
+        canvas.Render(renderer);
+
+        LastDrawTextX(renderer, "PAUSED").Should().Be(60f + (500f - 6 * CharWidth) / 2f);
+    }
+
+    [Fact]
+    public void UIStackPanel_Render_LabelTextChangedBetweenFrames_NextChildMovesOnSameFrame()
+    {
+        var renderer = CreateMeasuringRenderer();
+        var canvas = CreateCanvas();
+        canvas.ScreenSize = new Vector2(800, 600);
+        var first = new UILabel("AAAA");
+        var second = new UILabel("BB");
+        var stack = new UIStackPanel(Vector2.Zero) { Orientation = StackOrientation.Horizontal };
+        stack.AddChild(first);
+        stack.AddChild(second);
+        canvas.Add(stack);
+        canvas.Render(renderer);
+
+        first.Text = "AAAAAAAA";
+        canvas.Render(renderer);
+
+        LastDrawTextX(renderer, "BB").Should().Be(8 * CharWidth + stack.Spacing);
+    }
+
+    [Fact]
+    public void UIStackPanel_Render_CenteredStack_FirstFrameUsesMeasuredContent()
+    {
+        var renderer = CreateMeasuringRenderer();
+        var canvas = CreateCanvas();
+        canvas.ScreenSize = new Vector2(800, 600);
+        var stack = new UIStackPanel(Vector2.Zero) { Anchor = UIAnchor.TopCenter };
+        stack.AddChild(new UILabel("AAAA"));
+        stack.AddChild(new UILabel("BB"));
+        canvas.Add(stack);
+
+        canvas.Render(renderer);
+
+        LastDrawTextX(renderer, "AAAA").Should().Be((800f - 4 * CharWidth) / 2f);
+    }
+
+    [Fact]
+    public void UIStackPanel_Render_NestedStackInCenteredStack_UsesMeasuredContent()
+    {
+        var renderer = CreateMeasuringRenderer();
+        var canvas = CreateCanvas();
+        canvas.ScreenSize = new Vector2(800, 600);
+        var inner = new UIStackPanel(Vector2.Zero) { Orientation = StackOrientation.Horizontal };
+        inner.AddChild(new UILabel("AAAA"));
+        var outer = new UIStackPanel(Vector2.Zero) { Anchor = UIAnchor.TopCenter };
+        outer.AddChild(inner);
+        canvas.Add(outer);
+
+        canvas.Render(renderer);
+
+        LastDrawTextX(renderer, "AAAA").Should().Be((800f - 4 * CharWidth) / 2f);
+    }
+
+    [Fact]
+    public void UIGrid_Render_LabelTextChangedBetweenFrames_CellsResizeOnSameFrame()
+    {
+        var renderer = CreateMeasuringRenderer();
+        var canvas = CreateCanvas();
+        canvas.ScreenSize = new Vector2(800, 600);
+        var first = new UILabel("AAAA");
+        var second = new UILabel("BB");
+        var grid = new UIGrid(Vector2.Zero) { Columns = 2 };
+        grid.AddChild(first);
+        grid.AddChild(second);
+        canvas.Add(grid);
+        canvas.Render(renderer);
+
+        first.Text = "AAAAAAAA";
+        canvas.Render(renderer);
+
+        LastDrawTextX(renderer, "BB").Should().Be(8 * CharWidth + grid.HorizontalSpacing);
+    }
+
+    [Fact]
+    public void UIGrid_Render_CenteredGrid_FirstFrameUsesMeasuredContent()
+    {
+        var renderer = CreateMeasuringRenderer();
+        var canvas = CreateCanvas();
+        canvas.ScreenSize = new Vector2(800, 600);
+        var grid = new UIGrid(Vector2.Zero) { Columns = 2, Anchor = UIAnchor.TopCenter };
+        grid.AddChild(new UILabel("AAAA"));
+        grid.AddChild(new UILabel("BB"));
+        canvas.Add(grid);
+
+        canvas.Render(renderer);
+
+        float totalWidth = 2 * 4 * CharWidth + grid.HorizontalSpacing;
+        float originX = (800f - totalWidth) / 2f;
+        LastDrawTextX(renderer, "AAAA").Should().Be(originX);
+        LastDrawTextX(renderer, "BB").Should().Be(originX + 4 * CharWidth + grid.HorizontalSpacing);
+    }
+
+    [Fact]
+    public void UIStackPanel_PerformLayout_Public_DoesNotRequireRenderer()
+    {
+        var stack = new UIStackPanel(Vector2.Zero);
+        stack.AddChild(new UILabel("AAAA") { Size = new Vector2(40, 16) });
+        stack.AddChild(new UILabel("BB") { Size = new Vector2(20, 16) });
+
+        var size = stack.PerformLayout();
+
+        size.Should().Be(new Vector2(40, 36));
+    }
+
+    #endregion
+
     #region UIDialog — draggable via UICanvas
 
     [Fact]

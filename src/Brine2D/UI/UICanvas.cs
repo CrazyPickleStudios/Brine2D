@@ -973,6 +973,7 @@ public class UICanvas : IInputLayer, IDisposable
             if (component is IAnchoredUIComponent anchored &&
                 (anchored.Anchor != UIAnchor.TopLeft || anchored.AnchorOffset != Vector2.Zero))
             {
+                UIAnchorResolver.RefreshAutoSize(anchored, renderer);
                 var anchorOrigin = UIAnchorResolver.Resolve(anchored.Anchor, _screenSize.X, _screenSize.Y, anchored.Size);
                 var resolvedPosition = anchorOrigin + anchored.AnchorOffset;
 

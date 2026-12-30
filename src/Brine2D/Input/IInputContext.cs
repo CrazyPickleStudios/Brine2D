@@ -118,6 +118,20 @@ public interface IInputContext : IDisposable
     int ConnectedGamepadCount { get; }
 
     /// <summary>
+    /// Returns the label printed on a face button of the gamepad in the given slot, so button prompts
+    /// can match the controller the player is holding. <see cref="GamepadButton"/> names buttons by
+    /// position, so <see cref="GamepadButton.A"/> is the bottom face button on every controller. On a
+    /// Nintendo Switch pad that button is labeled B, and on a PlayStation pad it is a cross.
+    /// </summary>
+    /// <returns>
+    /// The printed label, or <see cref="GamepadButtonLabel.Unknown"/> for buttons without a face
+    /// label (shoulders, sticks, D-pad, Start, Back and Guide) and when no gamepad is connected at
+    /// <paramref name="gamepadIndex"/>. Fall back to the Xbox letter in the unknown case.
+    /// </returns>
+    GamepadButtonLabel GetGamepadButtonLabel(GamepadButton button, int gamepadIndex = 0) =>
+        GamepadButtonLabel.Unknown;
+
+    /// <summary>
     /// Returns true if the gamepad button is currently pressed.
     /// </summary>
     bool IsGamepadButtonDown(GamepadButton button, int gamepadIndex = 0);

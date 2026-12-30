@@ -496,7 +496,16 @@ internal sealed class InputContext : IInputContext, IDisposable
     private void OnGamepadAdded(SDL3GamepadAddedEvent evt)
     {
         var deviceId = evt.DeviceEvent.Which;
-        var gamepad  = SDL3.SDL.OpenGamepad(deviceId);
+
+        // Controllers present at startup are opened by EnumerateGamepads, and SDL also queues an
+        // added event for each of them, so skip a device that is already registered.
+        lock (_stateLock)
+        {
+            if (_gamepads.ContainsKey(deviceId))
+                return;
+        }
+
+        var gamepad = SDL3.SDL.OpenGamepad(deviceId);
 
         if (gamepad != IntPtr.Zero)
         {
@@ -626,6 +635,24 @@ internal sealed class InputContext : IInputContext, IDisposable
                 return count;
             }
         }
+    }
+
+    [ExcludeFromCodeCoverage(Justification = "Requires SDL3 gamepad subsystem.")]
+    public GamepadButtonLabel GetGamepadButtonLabel(GamepadButton button, int gamepadIndex = 0)
+    {
+        nint gamepad;
+        lock (_stateLock)
+        {
+            var deviceId = GetDeviceIdByIndex(gamepadIndex);
+            if (deviceId == null) return GamepadButtonLabel.Unknown;
+            if (!_gamepads.TryGetValue(deviceId.Value, out gamepad)) return GamepadButtonLabel.Unknown;
+        }
+
+        var sdlButton = InputMapping.ToSDLGamepadButton(button);
+        if (sdlButton == SDL3.SDL.GamepadButton.Invalid)
+            return GamepadButtonLabel.Unknown;
+
+        return InputMapping.ToGamepadButtonLabel(SDL3.SDL.GetGamepadButtonLabel(gamepad, sdlButton));
     }
 
     public bool IsAnyGamepadButtonPressedOnAny(out int gamepadIndex)

@@ -44,7 +44,9 @@ public record GamepadButtonPressedEvent(GamepadButton Button, int GamepadIndex);
 public record GamepadButtonReleasedEvent(GamepadButton Button, int GamepadIndex);
 
 /// <summary>
-/// Raised when a gamepad is connected.
+/// Raised when a gamepad is connected while the game is running. Gamepads that were already
+/// connected at startup do not raise this event, so use <see cref="IInputContext.IsGamepadConnected"/>
+/// and <see cref="IInputContext.ConnectedGamepadCount"/> to find them.
 /// </summary>
 public record GamepadConnectedEvent(int GamepadIndex, string Name);
 
