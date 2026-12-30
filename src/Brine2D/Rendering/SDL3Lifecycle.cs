@@ -19,16 +19,19 @@ internal sealed class SDL3Lifecycle(ILogger<SDL3Lifecycle> logger, RenderingOpti
 {
     internal const string ImeImplementedUiHint = "SDL_IME_IMPLEMENTED_UI";
 
+    internal const SDL3.SDL.InitFlags InitFlags =
+        SDL3.SDL.InitFlags.Video | SDL3.SDL.InitFlags.Events | SDL3.SDL.InitFlags.Audio | SDL3.SDL.InitFlags.Gamepad;
+
     private int _initialized;
     private int _disposed;
 
     public Task StartAsync(CancellationToken cancellationToken)
     {
-        logger.LogInformation("Initializing SDL3 (Video | Events | Audio)");
+        logger.LogInformation("Initializing SDL3 (Video | Events | Audio | Gamepad)");
 
         ApplyImeHint();
 
-        if (!SDL3.SDL.Init(SDL3.SDL.InitFlags.Video | SDL3.SDL.InitFlags.Events | SDL3.SDL.InitFlags.Audio))
+        if (!SDL3.SDL.Init(InitFlags))
         {
             var error = SDL3.SDL.GetError();
             logger.LogCritical("Failed to initialize SDL3: {Error}", error);

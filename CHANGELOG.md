@@ -5,6 +5,16 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [2.0.0-rc.11] - 2026
+
+### Fixed
+
+- **Gamepads were never detected.** `SDL3Lifecycle` initialized SDL with Video, Events and Audio but not the
+  gamepad subsystem, so SDL reported no connected controllers and sent no connect events. The gamepad subsystem
+  is now initialized at startup.
+
+---
+
 ## [2.0.0-rc.10] - 2026
 
 ### Added
