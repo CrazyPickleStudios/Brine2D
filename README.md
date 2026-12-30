@@ -340,6 +340,8 @@ public class GravitySystem : UpdateSystemBase
 
 No content pipeline. No build step. Drop files into `assets/` and load them.
 
+Relative paths resolve against the folder the game runs from (`AppContext.BaseDirectory`), not the current directory, so `dotnet run --project MyGame` works from anywhere. Set `options.Assets.BasePath` to look somewhere else. Copy your `assets/` folder to the output directory in your `.csproj`. Paths keep their case, so match the file name exactly on Linux.
+
 **Option 1: Typed manifest (recommended for scenes)**
 
 Declare your assets once as a class. Load them all in parallel with one call.
@@ -1436,9 +1438,9 @@ FPS: 60 (16.67ms)    Draw Calls: 12    Entities: 1,247    Systems: 8
 - Keyboard, mouse, multi-gamepad with automatic slot management
 - Input layer manager: priority-based consumption with cleanup pass for lower layers
 - Action maps: named, toggleable action groups with runtime rebinding
-- 10+ binding types: key, key-axis, composite (Ctrl+S), mouse button, scroll, mouse delta, gamepad button, axis, trigger, stick (radial deadzone)
+- 10+ binding types: key, key-axis, composite (Ctrl+S), mouse button, scroll, mouse delta, gamepad button, button-axis (D-pad), axis, trigger, stick (radial deadzone), stick direction (digital left/right/up/down)
 - Built-in `PlayerControllerSystem`: WASD + gamepad movement, diagonal normalization, custom action maps
-- Gamepad features: radial and per-axis deadzones, rumble (standard + trigger), multi-gamepad lobby support
+- Gamepad features: radial and per-axis deadzones, separate digital press threshold, printed button labels (`GetGamepadButtonLabel`) so prompts match Xbox, PlayStation and Switch controllers, rumble (standard + trigger), multi-gamepad lobby support
 - Text input mode with full Unicode support and inline IME composition
 
 ### Gameplay
@@ -1451,6 +1453,7 @@ FPS: 60 (16.67ms)    Draw Calls: 12    Entities: 1,247    Systems: 8
 - Joints: revolute, distance, weld, prismatic, motor, wheel, mouse
 - Particle system: GPU-instanced rendering, SDF soft circles, trails (sprites and line ribbon), sub-emitters (birth / death / lifetime-fraction triggers), coherent turbulence, `IParticleForce`, animated sprite frames, multi-stop color gradients, local-space simulation, warmup pre-simulation, object pooling
 - Sprite animation: `AnimatorComponent` with `SpriteAnimator`, code-driven state machine, animation layers (independent tracks with mask, weight, blend mode), 1D and 2D blend trees, cross-fade, ping-pong, per-frame hit boxes and clip events
+- Aseprite: `AsepriteClipLoader` turns a JSON sprite-sheet export into named clips, with frame durations, tag directions (including ping-pong and reverse), repeat counts, hit box slices, slice pivots, trim offsets and tag and frame user data
 - Tilemap: Tiled (`.tmj`) orthogonal maps; embedded and external (`.tsj`) tilesets, including collection-of-images tilesets; automatic tile-edge padding against seams; tile, object, image, and group layers (with inherited parallax, opacity, tint, and offset); tile animation; tile flipping (H/V/diagonal); multi-tileset GID resolution; solid and one-way platform collision rect generation with greedy merge; world↔tile coordinate conversion with full parallax support; custom properties on maps, layers, tilesets, tiles, and objects; CSV and base64+zlib/gzip/zstd tile data encodings; ECS integration via `TilemapComponent` + `TilemapSystem`
 
 **Loading and rendering a tilemap**
@@ -1610,7 +1613,7 @@ tests/
 | macOS | Metal | ✅ CI green, limited testing |
 | Linux | Vulkan | ✅ CI green, limited testing |
 
-SDL3 provides the cross-platform layer. macOS and Linux build and test clean in CI. In-game runtime testing on those platforms is community-sourced — reports welcome.
+SDL3 provides the cross-platform layer. macOS and Linux build and test clean in CI. In-game runtime testing on those platforms is community-sourced, so reports are welcome.
 
 ---
 
@@ -1625,14 +1628,14 @@ SDL3 provides the cross-platform layer. macOS and Linux build and test clean in 
 
 ## Current Status
 
-**Version 1.0.** All core features working.
+**Version 2.0.** All core features working. Upgrading from 1.x? The breaking changes are listed under 2.0.0-rc.1 in the [CHANGELOG](CHANGELOG.md).
 
 ✅ Working:
 - Scene management, transitions, loading screens
 - Hybrid ECBS with scene-scoped worlds
 - Zero-allocation parallel queries
 - Unified asset loader with `AssetManifest` support
-- SDL3 GPU and legacy renderers
+- SDL3 GPU renderer
 - Rich text with BBCode
 - Post-processing, render targets, scissor rects
 - Spatial audio
@@ -1648,8 +1651,7 @@ SDL3 provides the cross-platform layer. macOS and Linux build and test clean in 
 
 ⚠️ Known limitations:
 - macOS and Linux untested in production (CI green)
-- Documentation site in progress
-- NativeAOT/trimmed-publish path for built-in engine components in progress (post-1.0)
+- NativeAOT/trimmed-publish path for built-in engine components in progress (post-2.0)
 
 ---
 
@@ -1663,15 +1665,25 @@ dotnet test tests/Brine2D.Tests
 
 ---
 
+## What Brine2D Is
+
+Brine2D is a code-first 2D game engine for C#, built on SDL3 and the .NET hosting model. There is no editor and no content pipeline. Levels come from [Tiled](https://www.mapeditor.org/) (JSON maps) and animations from [Aseprite](https://www.aseprite.org/) (JSON sprite sheets), and both load directly at runtime. Games are plain C# that you, or an AI assistant, can read, write and refactor.
+
+It runs on Windows, macOS and Linux today, with other platforms planned but not scheduled.
+
+It is also opinionated. It is built around dependency injection and an ECS, and it favors clear APIs over visual tooling. I'm the sole maintainer and I build it in my spare time, so the direction stays focused and consistent.
+
+What that means for you:
+
+- Games, demos, tools and packages built on Brine2D are very welcome. Share what you make in [Discussions](https://github.com/CrazyPickleStudios/Brine2D/discussions).
+- Bug reports are the most useful thing you can send.
+- I'm not looking for changes to the engine's design or direction. If you want it to go somewhere else, it's MIT licensed, so you're free to fork it.
+
+---
+
 ## Contributing
 
-Contributions welcome. See [CONTRIBUTING.md](CONTRIBUTING.md).
-
-Most useful right now:
-- Testing on macOS or Linux and reporting results
-- Adding test coverage
-- Building a sample game and documenting rough edges
-- Trying the getting-started path as a new user and filing issues where it's unclear
+The best ways to help are to build things with Brine2D, report bugs, and test on macOS and Linux. Changes to the engine itself are rarely accepted, so please open an issue before writing any code. See [CONTRIBUTING.md](CONTRIBUTING.md) for the details.
 
 ---
 

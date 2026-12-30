@@ -57,6 +57,8 @@ internal sealed class InputContext : IInputContext, IDisposable
 
     private readonly Dictionary<(uint DeviceId, GamepadAxis Axis), bool> _previousAxisActive = new();
     private readonly Dictionary<(uint DeviceId, GamepadAxis Axis), bool> _currentAxisActive = new();
+    private readonly Dictionary<(uint DeviceId, GamepadAxis Axis), int> _previousAxisDirection = new();
+    private readonly Dictionary<(uint DeviceId, GamepadAxis Axis), int> _currentAxisDirection = new();
 
     private bool            _textInputActive;
     private (int X, int Y, int W, int H, int Cursor)? _textInputArea;
@@ -67,7 +69,8 @@ internal sealed class InputContext : IInputContext, IDisposable
     private bool            _returnPressedThisFrame;
     private bool            _deletePressedThisFrame;
 
-    private float _gamepadDeadzone = 0.15f;
+    private float _gamepadDeadzone = 0.2f;
+    private float _gamepadPressThreshold = 0.5f;
     
     public Vector2 MousePosition => ToDesign(WindowMousePosition);
 
@@ -96,6 +99,12 @@ internal sealed class InputContext : IInputContext, IDisposable
     {
         get { lock (_stateLock) return _gamepadDeadzone; }
         set { lock (_stateLock) _gamepadDeadzone = Math.Clamp(value, 0f, 1f); }
+    }
+
+    public float GamepadPressThreshold
+    {
+        get { lock (_stateLock) return _gamepadPressThreshold; }
+        set { lock (_stateLock) _gamepadPressThreshold = Math.Clamp(value, 0f, 1f); }
     }
 
     [ExcludeFromCodeCoverage(Justification = "Requires SDL3 cursor subsystem.")]
@@ -159,11 +168,17 @@ internal sealed class InputContext : IInputContext, IDisposable
         lock (_stateLock)
         {
             var deadzone = _gamepadDeadzone;
+            var pressThreshold = Math.Max(_gamepadDeadzone, _gamepadPressThreshold);
 
             _previousAxisActive.Clear();
             foreach (var kvp in _currentAxisActive)
                 _previousAxisActive[kvp.Key] = kvp.Value;
             _currentAxisActive.Clear();
+
+            _previousAxisDirection.Clear();
+            foreach (var kvp in _currentAxisDirection)
+                _previousAxisDirection[kvp.Key] = kvp.Value;
+            _currentAxisDirection.Clear();
 
             for (int g = 0; g < _gamepadSlots.Count; g++)
             {
@@ -182,9 +197,10 @@ internal sealed class InputContext : IInputContext, IDisposable
                     var value = Math.Clamp(raw / 32767f, -1f, 1f);
                     var isActive = axis is GamepadAxis.LeftTrigger or GamepadAxis.RightTrigger
                         ? value > deadzone
-                        : MathF.Abs(value) > deadzone;
+                        : MathF.Abs(value) > pressThreshold;
 
                     _currentAxisActive[(deviceId, axis)] = isActive;
+                    _currentAxisDirection[(deviceId, axis)] = AxisDirectionOf(value, pressThreshold);
                 }
             }
         }
@@ -550,6 +566,8 @@ internal sealed class InputContext : IInputContext, IDisposable
             {
                 _previousAxisActive.Remove((deviceId, axis));
                 _currentAxisActive.Remove((deviceId, axis));
+                _previousAxisDirection.Remove((deviceId, axis));
+                _currentAxisDirection.Remove((deviceId, axis));
             }
         }
 
@@ -717,6 +735,49 @@ internal sealed class InputContext : IInputContext, IDisposable
             var isActive = _currentAxisActive.TryGetValue((deviceId.Value, axis), out var cur) && cur;
             var wasPreviouslyActive = _previousAxisActive.TryGetValue((deviceId.Value, axis), out var prev) && prev;
             return !isActive && wasPreviouslyActive;
+        }
+    }
+
+    /// <summary>
+    /// Returns -1 when <paramref name="value"/> is pushed past <paramref name="deadzone"/> in the negative
+    /// direction, 1 for the positive direction, and 0 inside the deadzone.
+    /// </summary>
+    internal static int AxisDirectionOf(float value, float deadzone)
+    {
+        if (value > deadzone) return 1;
+        if (value < -deadzone) return -1;
+        return 0;
+    }
+
+    [ExcludeFromCodeCoverage(Justification = "Requires SDL3 gamepad axis polling.")]
+    public bool IsGamepadAxisDirectionPressed(GamepadAxis axis, GamepadAxisDirection direction, int gamepadIndex = 0)
+    {
+        var sign = direction == GamepadAxisDirection.Positive ? 1 : -1;
+        lock (_stateLock)
+        {
+            var deviceId = GetDeviceIdByIndex(gamepadIndex);
+            if (deviceId == null) return false;
+
+            var key = (deviceId.Value, axis);
+            var now = _currentAxisDirection.TryGetValue(key, out var cur) ? cur : 0;
+            var before = _previousAxisDirection.TryGetValue(key, out var prev) ? prev : 0;
+            return now == sign && before != sign;
+        }
+    }
+
+    [ExcludeFromCodeCoverage(Justification = "Requires SDL3 gamepad axis polling.")]
+    public bool IsGamepadAxisDirectionReleased(GamepadAxis axis, GamepadAxisDirection direction, int gamepadIndex = 0)
+    {
+        var sign = direction == GamepadAxisDirection.Positive ? 1 : -1;
+        lock (_stateLock)
+        {
+            var deviceId = GetDeviceIdByIndex(gamepadIndex);
+            if (deviceId == null) return false;
+
+            var key = (deviceId.Value, axis);
+            var now = _currentAxisDirection.TryGetValue(key, out var cur) ? cur : 0;
+            var before = _previousAxisDirection.TryGetValue(key, out var prev) ? prev : 0;
+            return before == sign && now != sign;
         }
     }
 
@@ -925,5 +986,7 @@ internal sealed class InputContext : IInputContext, IDisposable
         _gamepadButtonsReleased.Clear();
         _previousAxisActive.Clear();
         _currentAxisActive.Clear();
+        _previousAxisDirection.Clear();
+        _currentAxisDirection.Clear();
     }
 }

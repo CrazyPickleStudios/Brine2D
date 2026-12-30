@@ -176,7 +176,7 @@ public class MainMenuScene : Scene
     protected override void OnRender(GameTime gameTime)
     {
         DrawCenteredText("BRINE2D FEATURE DEMOS", TitleY, new Color(100, 200, 255), large: true);
-        DrawCenteredText("v0.6.0-beta", TitleY + 30, new Color(150, 150, 150));
+        DrawCenteredText("v2.0.0", TitleY + 30, new Color(150, 150, 150));
         DrawCenteredText("↑↓ Navigate  |  ←→ Switch Column  |  ENTER Select  |  1-0 Quick  |  ESC Exit", 
             TitleY + 65, new Color(120, 120, 120));
         

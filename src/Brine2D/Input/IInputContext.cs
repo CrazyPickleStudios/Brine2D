@@ -167,16 +167,31 @@ public interface IInputContext : IDisposable
     float GetGamepadAxis(GamepadAxis axis, int gamepadIndex = 0);
 
     /// <summary>
-    /// Returns true if the gamepad axis crossed the deadzone threshold this frame
-    /// (was inactive last frame, active now).
+    /// Returns true if the gamepad axis crossed the press threshold this frame
+    /// (was inactive last frame, active now). Stick axes use <see cref="GamepadPressThreshold"/>; triggers use
+    /// <see cref="GamepadDeadzone"/>.
     /// </summary>
     bool IsGamepadAxisPressed(GamepadAxis axis, int gamepadIndex = 0);
 
     /// <summary>
-    /// Returns true if the gamepad axis dropped below the deadzone threshold this frame
+    /// Returns true if the gamepad axis dropped below the press threshold this frame
     /// (was active last frame, inactive now).
     /// </summary>
     bool IsGamepadAxisReleased(GamepadAxis axis, int gamepadIndex = 0);
+
+    /// <summary>
+    /// Returns true if the gamepad axis was pushed past <see cref="GamepadPressThreshold"/> in <paramref name="direction"/> this frame
+    /// (not pushed that way last frame, pushed that way now). Unlike <see cref="IsGamepadAxisPressed"/>, which
+    /// ignores the sign, this tells left from right, so flicking a stick straight across counts as a new press
+    /// in the new direction. The default implementation returns false.
+    /// </summary>
+    bool IsGamepadAxisDirectionPressed(GamepadAxis axis, GamepadAxisDirection direction, int gamepadIndex = 0) => false;
+
+    /// <summary>
+    /// Returns true if the gamepad axis stopped being pushed past <see cref="GamepadPressThreshold"/> in <paramref name="direction"/>
+    /// this frame (pushed that way last frame, not now). The default implementation returns false.
+    /// </summary>
+    bool IsGamepadAxisDirectionReleased(GamepadAxis axis, GamepadAxisDirection direction, int gamepadIndex = 0) => false;
 
     /// <summary>
     /// Gets the value of a gamepad trigger (0.0 to 1.0).
@@ -200,9 +215,23 @@ public interface IInputContext : IDisposable
     /// Gets or sets the radial deadzone threshold for gamepad sticks (0.0 to 1.0).
     /// Values within the deadzone are reported as zero. The remaining range is
     /// rescaled to 0–1 so that movement begins smoothly at the deadzone edge.
-    /// Default is 0.15.
+    /// Default is 0.2.
     /// </summary>
     float GamepadDeadzone { get; set; }
+
+    /// <summary>
+    /// Gets or sets how far a stick must be pushed (0.0 to 1.0) before it counts as a digital press, for
+    /// <see cref="IsGamepadAxisPressed"/>, <see cref="IsGamepadAxisReleased"/>,
+    /// <see cref="IsGamepadAxisDirectionPressed"/>, <see cref="IsGamepadAxisDirectionReleased"/> and the
+    /// <c>IsDown</c> of the stick bindings. Analog values are unaffected and keep using <see cref="GamepadDeadzone"/>.
+    /// The effective threshold is never lower than <see cref="GamepadDeadzone"/>.
+    /// Triggers always use <see cref="GamepadDeadzone"/>. Default is 0.5.
+    /// </summary>
+    float GamepadPressThreshold
+    {
+        get => 0.5f;
+        set { }
+    }
 
     /// <summary>
     /// Gets the left stick position as a vector (-1 to 1 for each axis)

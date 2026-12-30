@@ -19,6 +19,9 @@ public abstract record InputBinding
 
     /// <summary>Returns the analog value of the binding (0 or 1 for digital inputs).</summary>
     public abstract float ReadValue(IInputContext input);
+
+    private protected static float PressThreshold(IInputContext input) =>
+        MathF.Max(input.GamepadDeadzone, input.GamepadPressThreshold);
 }
 
 /// <summary>Binds a single keyboard key.</summary>
@@ -136,6 +139,44 @@ public sealed record GamepadButtonBinding(GamepadButton Button, int GamepadIndex
 }
 
 /// <summary>
+/// Binds two gamepad buttons to a single axis (−1 to 1), the gamepad counterpart of
+/// <see cref="KeyAxisBinding"/>. The usual use is the D-pad as a movement axis, so an action can combine it
+/// with a keyboard pair and a stick. Holding both buttons cancels to 0. Like the stick bindings, a positive Y
+/// value means down, so pair <see cref="GamepadButton.DPadDown"/> as the positive button for a vertical axis.
+/// </summary>
+/// <remarks>
+/// <see cref="DPadX"/> and <see cref="DPadY"/> create the D-pad bindings with that convention.
+/// <see cref="IsDown"/>, <see cref="IsPressed"/> and <see cref="IsReleased"/> respond to either button.
+/// </remarks>
+public sealed record GamepadButtonAxisBinding(GamepadButton Positive, GamepadButton Negative, int GamepadIndex = 0) : InputBinding
+{
+    /// <summary>D-pad right is positive and left is negative.</summary>
+    public static GamepadButtonAxisBinding DPadX(int gamepadIndex = 0) =>
+        new(GamepadButton.DPadRight, GamepadButton.DPadLeft, gamepadIndex);
+
+    /// <summary>D-pad down is positive and up is negative, matching the Y axis of a stick.</summary>
+    public static GamepadButtonAxisBinding DPadY(int gamepadIndex = 0) =>
+        new(GamepadButton.DPadDown, GamepadButton.DPadUp, gamepadIndex);
+
+    public override bool IsDown(IInputContext input) =>
+        input.IsGamepadButtonDown(Positive, GamepadIndex) || input.IsGamepadButtonDown(Negative, GamepadIndex);
+
+    public override bool IsPressed(IInputContext input) =>
+        input.IsGamepadButtonPressed(Positive, GamepadIndex) || input.IsGamepadButtonPressed(Negative, GamepadIndex);
+
+    public override bool IsReleased(IInputContext input) =>
+        input.IsGamepadButtonReleased(Positive, GamepadIndex) || input.IsGamepadButtonReleased(Negative, GamepadIndex);
+
+    public override float ReadValue(IInputContext input)
+    {
+        float value = 0f;
+        if (input.IsGamepadButtonDown(Positive, GamepadIndex)) value += 1f;
+        if (input.IsGamepadButtonDown(Negative, GamepadIndex)) value -= 1f;
+        return value;
+    }
+}
+
+/// <summary>
 /// Binds a gamepad stick axis (−1 to 1) with per-axis deadzone applied.
 /// Note: this uses a per-axis (not radial) deadzone comparison. A stick at 45°
 /// with small magnitude may report as active here while
@@ -150,7 +191,7 @@ public sealed record GamepadAxisBinding(GamepadAxis Axis, int GamepadIndex = 0) 
         float value = input.GetGamepadAxis(Axis, GamepadIndex);
         return Axis is GamepadAxis.LeftTrigger or GamepadAxis.RightTrigger
             ? value > input.GamepadDeadzone
-            : MathF.Abs(value) > input.GamepadDeadzone;
+            : MathF.Abs(value) > PressThreshold(input);
     }
 
     public override bool IsPressed(IInputContext input) =>
@@ -214,7 +255,8 @@ public sealed record GamepadTriggerBinding(GamepadAxis Trigger, int GamepadIndex
 /// </summary>
 public sealed record GamepadStickBinding(GamepadStick Stick, GamepadStickAxis Axis, int GamepadIndex = 0) : InputBinding
 {
-    public override bool IsDown(IInputContext input) => ReadValue(input) != 0f;
+    public override bool IsDown(IInputContext input) =>
+        ReadValue(input) != 0f && MathF.Abs(input.GetGamepadAxis(MappedAxis, GamepadIndex)) > PressThreshold(input);
 
     public override bool IsPressed(IInputContext input) =>
         input.IsGamepadAxisPressed(MappedAxis, GamepadIndex) && ReadValue(input) != 0f;
@@ -253,6 +295,69 @@ public enum GamepadStickAxis
 {
     X,
     Y,
+}
+
+/// <summary>
+/// Binds one direction of a gamepad stick as a digital input with an analog value, for actions such as
+/// "Left" and "Right" in a menu or a level picker. <see cref="IsDown"/>, <see cref="IsPressed"/> and
+/// <see cref="IsReleased"/> respond only to a push in this direction, unlike <see cref="GamepadStickBinding"/>,
+/// which reports a push either way. <see cref="IsPressed"/> fires once when the stick crosses
+/// <see cref="IInputContext.GamepadPressThreshold"/>, and again if the stick is flicked through the center to the
+/// opposite side.
+/// </summary>
+/// <remarks>
+/// The threshold is applied per axis, so pushing a stick straight up with a little sideways drift does not
+/// trigger <see cref="GamepadStickDirection.Left"/> or <see cref="GamepadStickDirection.Right"/>. A diagonal
+/// push past the threshold on both axes triggers both directions, as on a D-pad.
+/// <see cref="ReadValue"/> returns 0 to 1, rescaled past the deadzone like <see cref="GamepadAxisBinding"/>.
+/// </remarks>
+public sealed record GamepadStickDirectionBinding(GamepadStick Stick, GamepadStickDirection Direction, int GamepadIndex = 0) : InputBinding
+{
+    public override bool IsDown(IInputContext input) => Push(input) > PressThreshold(input);
+
+    public override bool IsPressed(IInputContext input) =>
+        input.IsGamepadAxisDirectionPressed(MappedAxis, MappedDirection, GamepadIndex);
+
+    public override bool IsReleased(IInputContext input) =>
+        input.IsGamepadAxisDirectionReleased(MappedAxis, MappedDirection, GamepadIndex);
+
+    public override float ReadValue(IInputContext input)
+    {
+        float pushed = Push(input);
+        float deadzone = input.GamepadDeadzone;
+        if (pushed <= deadzone)
+            return 0f;
+        return MathF.Min((pushed - deadzone) / (1f - deadzone), 1f);
+    }
+
+    private float Push(IInputContext input)
+    {
+        float raw = input.GetGamepadAxis(MappedAxis, GamepadIndex);
+        return MappedDirection == GamepadAxisDirection.Positive ? raw : -raw;
+    }
+
+    private GamepadAxis MappedAxis => (Stick, Direction) switch
+    {
+        (GamepadStick.Left, GamepadStickDirection.Left or GamepadStickDirection.Right) => GamepadAxis.LeftX,
+        (GamepadStick.Left, GamepadStickDirection.Up or GamepadStickDirection.Down) => GamepadAxis.LeftY,
+        (GamepadStick.Right, GamepadStickDirection.Left or GamepadStickDirection.Right) => GamepadAxis.RightX,
+        (GamepadStick.Right, GamepadStickDirection.Up or GamepadStickDirection.Down) => GamepadAxis.RightY,
+        _ => GamepadAxis.LeftX,
+    };
+
+    private GamepadAxisDirection MappedDirection =>
+        Direction is GamepadStickDirection.Right or GamepadStickDirection.Down
+            ? GamepadAxisDirection.Positive
+            : GamepadAxisDirection.Negative;
+}
+
+/// <summary>Specifies which direction of a gamepad stick to bind.</summary>
+public enum GamepadStickDirection
+{
+    Left,
+    Right,
+    Up,
+    Down,
 }
 
 /// <summary>

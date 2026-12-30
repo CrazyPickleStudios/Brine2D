@@ -94,7 +94,17 @@ public class HeadlessInputContextTests
     public void IsDeletePressed_ReturnsFalse() => _ctx.IsDeletePressed().Should().BeFalse();
 
     [Fact]
-    public void GamepadDeadzone_DefaultValue() => _ctx.GamepadDeadzone.Should().Be(0.15f);
+    public void GamepadDeadzone_DefaultValue() => _ctx.GamepadDeadzone.Should().Be(0.2f);
+
+    [Fact]
+    public void GamepadPressThreshold_DefaultValue() => _ctx.GamepadPressThreshold.Should().Be(0.5f);
+
+    [Fact]
+    public void GamepadPressThreshold_CanBeSet()
+    {
+        _ctx.GamepadPressThreshold = 0.7f;
+        _ctx.GamepadPressThreshold.Should().Be(0.7f);
+    }
 
     [Fact]
     public void GamepadDeadzone_CanBeSet()

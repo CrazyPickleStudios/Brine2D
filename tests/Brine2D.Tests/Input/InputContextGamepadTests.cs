@@ -12,6 +12,7 @@ public sealed class InputContextGamepadTests : IDisposable
     private readonly EventBus _publicBus = new();
     private readonly EventBus _internalBus = new();
     private readonly List<uint> _virtualDevices = [];
+    private readonly List<nint> _openJoysticks = [];
     private readonly nint _name = Marshal.StringToHGlobalAnsi("Brine2D Test Pad");
     private readonly bool _gamepadReady;
 
@@ -22,6 +23,9 @@ public sealed class InputContextGamepadTests : IDisposable
 
     public void Dispose()
     {
+        foreach (var joystick in _openJoysticks)
+            SDL3.SDL.CloseJoystick(joystick);
+
         foreach (var id in _virtualDevices)
             SDL3.SDL.DetachVirtualJoystick(id);
 
@@ -212,4 +216,287 @@ public sealed class InputContextGamepadTests : IDisposable
         context.GetGamepadButtonLabel(GamepadButton.B, slot).Should().Be(GamepadButtonLabel.Circle);
         context.GetGamepadButtonLabel(GamepadButton.X, slot).Should().Be(GamepadButtonLabel.Square);
         context.GetGamepadButtonLabel(GamepadButton.Y, slot).Should().Be(GamepadButtonLabel.Triangle);
-    }}
+    }
+
+    [Theory]
+    [InlineData(0.9f, 0.15f, 1)]
+    [InlineData(-0.9f, 0.15f, -1)]
+    [InlineData(0.1f, 0.15f, 0)]
+    [InlineData(-0.1f, 0.15f, 0)]
+    [InlineData(0f, 0.15f, 0)]
+    [InlineData(0.15f, 0.15f, 0)]
+    [InlineData(-0.15f, 0.15f, 0)]
+    [InlineData(0.2f, 0f, 1)]
+    public void AxisDirectionOf_ClassifiesPushPastDeadzone(float value, float deadzone, int expected)
+    {
+        InputContext.AxisDirectionOf(value, deadzone).Should().Be(expected);
+    }
+
+    private (InputContext Context, IInputContext Input, nint Joystick, int Slot) StartWithVirtualStick()
+    {
+        var id = AttachVirtualGamepad();
+        var joystick = SDL3.SDL.OpenJoystick(id);
+        Assert.NotEqual(nint.Zero, joystick);
+        _openJoysticks.Add(joystick);
+
+        var context = CreateContext();
+        var input = (IInputContext)context;
+        input.Update();
+        return (context, input, joystick, context.ConnectedGamepadCount - 1);
+    }
+
+    private static void PushStick(nint joystick, SDL3.SDL.GamepadAxis axis, float value)
+    {
+        Assert.True(SDL3.SDL.SetJoystickVirtualAxis(joystick, (int)axis, (short)(value * 32767f)));
+        SDL3.SDL.UpdateJoysticks();
+    }
+
+    [Fact]
+    public void Defaults_DeadzoneIsPointTwoAndPressThresholdIsPointFive()
+    {
+        using var context = CreateContext();
+
+        context.GamepadDeadzone.Should().Be(0.2f);
+        context.GamepadPressThreshold.Should().Be(0.5f);
+    }
+
+    [Fact]
+    public void PressThreshold_IsClampedToZeroAndOne()
+    {
+        using var context = CreateContext();
+
+        context.GamepadPressThreshold = 3f;
+        context.GamepadPressThreshold.Should().Be(1f);
+
+        context.GamepadPressThreshold = -1f;
+        context.GamepadPressThreshold.Should().Be(0f);
+    }
+
+    [Fact]
+    public void StickPush_BetweenDeadzoneAndThreshold_DoesNotCountAsAPress()
+    {
+        var (context, input, joystick, slot) = StartWithVirtualStick();
+        using var _ = context;
+
+        PushStick(joystick, SDL3.SDL.GamepadAxis.LeftX, 0.35f);
+        input.Update();
+
+        input.IsGamepadAxisPressed(GamepadAxis.LeftX, slot).Should().BeFalse();
+        input.IsGamepadAxisDirectionPressed(GamepadAxis.LeftX, GamepadAxisDirection.Positive, slot).Should().BeFalse();
+        input.GetGamepadAxis(GamepadAxis.LeftX, slot).Should().BeGreaterThan(0.3f);
+    }
+
+    [Fact]
+    public void StickPush_PastThreshold_CountsAsAPress()
+    {
+        var (context, input, joystick, slot) = StartWithVirtualStick();
+        using var _ = context;
+
+        PushStick(joystick, SDL3.SDL.GamepadAxis.LeftX, 0.7f);
+        input.Update();
+
+        input.IsGamepadAxisPressed(GamepadAxis.LeftX, slot).Should().BeTrue();
+        input.IsGamepadAxisDirectionPressed(GamepadAxis.LeftX, GamepadAxisDirection.Positive, slot).Should().BeTrue();
+    }
+
+    [Fact]
+    public void LoweringTheThreshold_LetsAGentlerPushPress()
+    {
+        var (context, input, joystick, slot) = StartWithVirtualStick();
+        using var _ = context;
+        context.GamepadPressThreshold = 0.25f;
+
+        PushStick(joystick, SDL3.SDL.GamepadAxis.LeftX, 0.35f);
+        input.Update();
+
+        input.IsGamepadAxisDirectionPressed(GamepadAxis.LeftX, GamepadAxisDirection.Positive, slot).Should().BeTrue();
+    }
+
+    [Fact]
+    public void ThresholdBelowDeadzone_IsRaisedToTheDeadzone()
+    {
+        var (context, input, joystick, slot) = StartWithVirtualStick();
+        using var _ = context;
+        context.GamepadPressThreshold = 0f;
+        context.GamepadDeadzone = 0.4f;
+
+        PushStick(joystick, SDL3.SDL.GamepadAxis.LeftX, 0.3f);
+        input.Update();
+
+        input.IsGamepadAxisPressed(GamepadAxis.LeftX, slot).Should().BeFalse();
+    }
+
+    [Fact]
+    public void StickPush_BetweenDeadzoneAndThreshold_StillMovesAnalogValues()
+    {
+        var (context, input, joystick, slot) = StartWithVirtualStick();
+        using var _ = context;
+
+        PushStick(joystick, SDL3.SDL.GamepadAxis.LeftX, 0.35f);
+        input.Update();
+
+        new GamepadAxisBinding(GamepadAxis.LeftX, slot).ReadValue(input).Should().BeGreaterThan(0f);
+        new GamepadAxisBinding(GamepadAxis.LeftX, slot).IsDown(input).Should().BeFalse();
+    }
+
+    [Fact]
+    public void AxisDirection_PushLeft_PressesNegativeOnly()
+    {
+        var (context, input, joystick, slot) = StartWithVirtualStick();
+        using var _ = context;
+
+        PushStick(joystick, SDL3.SDL.GamepadAxis.LeftX, -0.8f);
+        input.Update();
+
+        input.IsGamepadAxisDirectionPressed(GamepadAxis.LeftX, GamepadAxisDirection.Negative, slot).Should().BeTrue();
+        input.IsGamepadAxisDirectionPressed(GamepadAxis.LeftX, GamepadAxisDirection.Positive, slot).Should().BeFalse();
+        input.IsGamepadAxisDirectionReleased(GamepadAxis.LeftX, GamepadAxisDirection.Negative, slot).Should().BeFalse();
+    }
+
+    [Fact]
+    public void AxisDirection_HeldAcrossFrames_PressesOnlyOnTheFirstFrame()
+    {
+        var (context, input, joystick, slot) = StartWithVirtualStick();
+        using var _ = context;
+        PushStick(joystick, SDL3.SDL.GamepadAxis.LeftX, 0.8f);
+        input.Update();
+
+        input.Update();
+
+        input.IsGamepadAxisDirectionPressed(GamepadAxis.LeftX, GamepadAxisDirection.Positive, slot).Should().BeFalse();
+        input.IsGamepadAxisDirectionReleased(GamepadAxis.LeftX, GamepadAxisDirection.Positive, slot).Should().BeFalse();
+    }
+
+    [Fact]
+    public void AxisDirection_ReturnToCenter_ReleasesTheDirection()
+    {
+        var (context, input, joystick, slot) = StartWithVirtualStick();
+        using var _ = context;
+        PushStick(joystick, SDL3.SDL.GamepadAxis.LeftX, 0.8f);
+        input.Update();
+
+        PushStick(joystick, SDL3.SDL.GamepadAxis.LeftX, 0f);
+        input.Update();
+
+        input.IsGamepadAxisDirectionReleased(GamepadAxis.LeftX, GamepadAxisDirection.Positive, slot).Should().BeTrue();
+        input.IsGamepadAxisDirectionPressed(GamepadAxis.LeftX, GamepadAxisDirection.Positive, slot).Should().BeFalse();
+    }
+
+    [Fact]
+    public void AxisDirection_FlickAcrossCenter_PressesNewDirectionAndReleasesOldOne()
+    {
+        var (context, input, joystick, slot) = StartWithVirtualStick();
+        using var _ = context;
+        PushStick(joystick, SDL3.SDL.GamepadAxis.LeftX, -0.8f);
+        input.Update();
+
+        PushStick(joystick, SDL3.SDL.GamepadAxis.LeftX, 0.8f);
+        input.Update();
+
+        input.IsGamepadAxisDirectionPressed(GamepadAxis.LeftX, GamepadAxisDirection.Positive, slot).Should().BeTrue();
+        input.IsGamepadAxisDirectionReleased(GamepadAxis.LeftX, GamepadAxisDirection.Negative, slot).Should().BeTrue();
+        input.IsGamepadAxisDirectionPressed(GamepadAxis.LeftX, GamepadAxisDirection.Negative, slot).Should().BeFalse();
+        input.IsGamepadAxisPressed(GamepadAxis.LeftX, slot).Should().BeFalse("the sign-blind query cannot see a flick");
+    }
+
+    [Fact]
+    public void AxisDirection_InsideDeadzone_DoesNotPress()
+    {
+        var (context, input, joystick, slot) = StartWithVirtualStick();
+        using var _ = context;
+
+        PushStick(joystick, SDL3.SDL.GamepadAxis.LeftX, 0.05f);
+        input.Update();
+
+        input.IsGamepadAxisDirectionPressed(GamepadAxis.LeftX, GamepadAxisDirection.Positive, slot).Should().BeFalse();
+    }
+
+    [Fact]
+    public void AxisDirection_NoGamepadInSlot_ReturnsFalse()
+    {
+        var (context, input, _, slot) = StartWithVirtualStick();
+        using var _ = context;
+
+        input.IsGamepadAxisDirectionPressed(GamepadAxis.LeftX, GamepadAxisDirection.Positive, slot + 5).Should().BeFalse();
+        input.IsGamepadAxisDirectionReleased(GamepadAxis.LeftX, GamepadAxisDirection.Positive, slot + 5).Should().BeFalse();
+    }
+
+    [Fact]
+    public void AxisDirection_Disconnect_ClearsTheDirectionState()
+    {
+        var (context, input, joystick, slot) = StartWithVirtualStick();
+        using var _ = context;
+        var id = _virtualDevices[^1];
+        PushStick(joystick, SDL3.SDL.GamepadAxis.LeftX, 0.8f);
+        input.Update();
+
+        RaiseRemoved(id);
+        input.Update();
+
+        input.IsGamepadAxisDirectionPressed(GamepadAxis.LeftX, GamepadAxisDirection.Positive, slot).Should().BeFalse();
+        input.IsGamepadAxisDirectionReleased(GamepadAxis.LeftX, GamepadAxisDirection.Positive, slot).Should().BeFalse();
+    }
+
+    [Fact]
+    public void StickDirectionBinding_LeftAndRightActions_RespondToTheirOwnDirectionOnly()
+    {
+        var (context, input, joystick, slot) = StartWithVirtualStick();
+        using var _ = context;
+        var left = new InputAction("Left", new GamepadStickDirectionBinding(GamepadStick.Left, GamepadStickDirection.Left, slot));
+        var right = new InputAction("Right", new GamepadStickDirectionBinding(GamepadStick.Left, GamepadStickDirection.Right, slot));
+
+        PushStick(joystick, SDL3.SDL.GamepadAxis.LeftX, 0.9f);
+        input.Update();
+
+        right.IsPressed(input).Should().BeTrue();
+        right.IsDown(input).Should().BeTrue();
+        right.ReadValue(input).Should().BeGreaterThan(0.5f);
+        left.IsPressed(input).Should().BeFalse();
+        left.IsDown(input).Should().BeFalse();
+        left.ReadValue(input).Should().Be(0f);
+
+        PushStick(joystick, SDL3.SDL.GamepadAxis.LeftX, -0.9f);
+        input.Update();
+
+        left.IsPressed(input).Should().BeTrue();
+        right.IsPressed(input).Should().BeFalse();
+        right.IsReleased(input).Should().BeTrue();
+        right.IsDown(input).Should().BeFalse();
+    }
+
+    [Fact]
+    public void StickDirectionBinding_UpAndDown_FollowTheYAxis()
+    {
+        var (context, input, joystick, slot) = StartWithVirtualStick();
+        using var _ = context;
+        var up = new GamepadStickDirectionBinding(GamepadStick.Left, GamepadStickDirection.Up, slot);
+        var down = new GamepadStickDirectionBinding(GamepadStick.Left, GamepadStickDirection.Down, slot);
+
+        PushStick(joystick, SDL3.SDL.GamepadAxis.LeftY, -0.9f);
+        input.Update();
+
+        up.IsPressed(input).Should().BeTrue();
+        down.IsPressed(input).Should().BeFalse();
+
+        PushStick(joystick, SDL3.SDL.GamepadAxis.LeftY, 0.9f);
+        input.Update();
+
+        down.IsPressed(input).Should().BeTrue();
+        up.IsPressed(input).Should().BeFalse();
+    }
+
+    [Fact]
+    public void StickDirectionBinding_RightStick_UsesTheRightStickAxes()
+    {
+        var (context, input, joystick, slot) = StartWithVirtualStick();
+        using var _ = context;
+        var rightStickRight = new GamepadStickDirectionBinding(GamepadStick.Right, GamepadStickDirection.Right, slot);
+        var leftStickRight = new GamepadStickDirectionBinding(GamepadStick.Left, GamepadStickDirection.Right, slot);
+
+        PushStick(joystick, SDL3.SDL.GamepadAxis.RightX, 0.9f);
+        input.Update();
+
+        rightStickRight.IsPressed(input).Should().BeTrue();
+        leftStickRight.IsPressed(input).Should().BeFalse();
+    }
+}

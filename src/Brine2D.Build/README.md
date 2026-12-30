@@ -3,18 +3,13 @@
 [![.NET](https://img.shields.io/badge/.NET-10.0-512BD4)](https://dotnet.microsoft.com/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
-> **Status: Not yet published.**  
-> The package is complete and ready. It will be published alongside **Brine2D 1.0** after
-> cross-platform MSBuild validation (Windows/macOS/Linux, VS/Rider/CLI).  
-> Track progress: [github.com/CrazyPickleStudios/Brine2D](https://github.com/CrazyPickleStudios/Brine2D)
-
 Optional MSBuild tooling for [Brine2D](https://brine2d.com).
 
 Automatically generates a strongly-typed `Assets` class from your `assets/` folder on every build. No content pipeline, no CLI tools, no `.mgcb` files. Add one `PackageReference`, drag files into your assets folder, and use them with full IntelliSense and compile-time safety.
 
 ---
 
-## Installation (when published)
+## Installation
 
 ~~~bash
 dotnet add package Brine2D.Build
@@ -23,7 +18,7 @@ dotnet add package Brine2D.Build
 Or in your `.csproj`:
 
 ~~~xml
-<PackageReference Include="Brine2D.Build" Version="1.0.0" />
+<PackageReference Include="Brine2D.Build" Version="1.2.1" />
 ~~~
 
 That's it. The `.targets` file is imported automatically by NuGet. No further configuration required.

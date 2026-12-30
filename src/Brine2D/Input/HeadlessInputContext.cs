@@ -13,7 +13,8 @@ internal sealed class HeadlessInputContext : IInputContext
     public float ScrollWheelDelta => 0f;
     public float ScrollWheelDeltaX => 0f;
     public bool IsTextInputActive => false;
-    public float GamepadDeadzone { get; set; } = 0.15f;
+    public float GamepadDeadzone { get; set; } = 0.2f;
+    public float GamepadPressThreshold { get; set; } = 0.5f;
     public bool IsCursorVisible { get; set; } = true;
     public bool IsRelativeMouseMode { get; set; }
 

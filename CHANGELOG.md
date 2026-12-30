@@ -5,7 +5,43 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
-## [2.0.0-rc.12] - 2026
+## [2.0.0] - 2026-12-31
+
+First stable 2.0 release. It includes everything in the release candidates listed below, starting with the
+breaking changes in 2.0.0-rc.1. This section covers what was added after 2.0.0-rc.12.
+
+### Added
+
+- **`GamepadStickDirectionBinding`, `GamepadStickDirection` and `GamepadAxisDirection`.** A stick direction
+  (`Left`, `Right`, `Up` or `Down`) as a digital binding. `GamepadStickBinding.IsPressed` cannot tell which way the
+  stick was pushed, so a menu that binds `Left` and `Right` actions to one stick saw each push count as both. The
+  new binding responds to one direction only, including a flick straight across center. It is backed by the new
+  `IInputContext.IsGamepadAxisDirectionPressed` and `IsGamepadAxisDirectionReleased`, which default to false for
+  custom contexts.
+- **`IInputContext.GamepadPressThreshold`.** How far a stick must be pushed before it counts as a digital press,
+  default 0.5. Analog values are unaffected and keep using `GamepadDeadzone`. It is a default interface member, so
+  custom contexts keep compiling.
+- **`GamepadButtonAxisBinding`.** Binds two gamepad buttons to one axis (-1 to 1), like `KeyAxisBinding` does for
+  keys, so an action can be driven by the D-pad as well as a stick and the keyboard. `DPadX()` and `DPadY()` create
+  the D-pad bindings. Vertical values follow the sticks, so down is positive. Previously a D-pad button could only
+  be bound as a 0 or 1 button, so a movement axis could not use it.
+
+### Changed
+
+- **Default `GamepadDeadzone` raised from 0.15 to 0.2.** 0.15 sat at the edge of resting drift on worn controllers
+  and sticks such as the Switch Pro. Set `GamepadDeadzone = 0.15f` to keep the old value.
+- **Stick presses now use `GamepadPressThreshold`.** `IsGamepadAxisPressed`, `IsGamepadAxisReleased`,
+  `IsGamepadAxisDirectionPressed`, `IsGamepadAxisDirectionReleased` and the `IsDown` of `GamepadAxisBinding`,
+  `GamepadStickBinding` and `GamepadStickDirectionBinding` previously fired as soon as the stick left the deadzone,
+  so a stick resting slightly off center could move a menu. They now need a push past 0.5. Set
+  `GamepadPressThreshold = 0f` to get the old behavior, since the effective threshold is never below the deadzone.
+  Triggers still use the deadzone.
+- **`Brine2D.Build` 1.2.1.** The package README no longer says the package is unpublished and shows the current
+  version. There are no code changes.
+
+---
+
+## [2.0.0-rc.12] - 2026-12-30
 
 ### Added
 
@@ -35,7 +71,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
-## [2.0.0-rc.11] - 2026
+## [2.0.0-rc.11] - 2026-12-30
 
 ### Fixed
 
@@ -45,7 +81,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
-## [2.0.0-rc.10] - 2026
+## [2.0.0-rc.10] - 2026-12-30
 
 ### Added
 
@@ -59,7 +95,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
-## [2.0.0-rc.9] - 2026
+## [2.0.0-rc.9] - 2026-12-29
 
 ### Fixed
 
@@ -74,7 +110,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
-## [2.0.0-rc.8] - 2026
+## [2.0.0-rc.8] - 2026-12-29
 
 ### Changed
 
@@ -96,7 +132,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
-## [2.0.0-rc.7] - 2026
+## [2.0.0-rc.7] - 2026-12-29
 
 ### Added
 
@@ -162,7 +198,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
-## [2.0.0-rc.6] - 2026
+## [2.0.0-rc.6] - 2026-12-27
 
 ### Fixed
 
@@ -176,7 +212,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
-## [2.0.0-rc.5] - 2026
+## [2.0.0-rc.5] - 2026-12-27
 
 ### Added
 
@@ -198,7 +234,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
-## [2.0.0-rc.4] - 2026
+## [2.0.0-rc.4] - 2026-12-27
 
 ### Added
 
@@ -218,7 +254,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
-## [2.0.0-rc.3] - 2026
+## [2.0.0-rc.3] - 2026-12-27
 
 ### Added
 
@@ -244,7 +280,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
-## [2.0.0-rc.2] - 2026
+## [2.0.0-rc.2] - 2026-12-26
 
 ### Added
 
@@ -253,7 +289,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
-## [2.0.0-rc.1] - 2026
+## [2.0.0-rc.1] - 2026-12-26
 
 Release candidate for 2.0.0. Everything below ships in 2.0.0.
 
@@ -312,7 +348,7 @@ Release candidate for 2.0.0. Everything below ships in 2.0.0.
 
 ---
 
-## [1.3.1] - 2026
+## [1.3.1] - 2026-12-26
 
 ### Fixed
 
@@ -332,7 +368,7 @@ Release candidate for 2.0.0. Everything below ships in 2.0.0.
 
 ---
 
-## [1.3.0] - 2026
+## [1.3.0] - 2026-12-26
 
 ### Added
 
@@ -479,7 +515,7 @@ Release candidate for 2.0.0. Everything below ships in 2.0.0.
 
 ---
 
-## [1.2.0] - 2026
+## [1.2.0] - 2026-12-19
 
 ### Added
 
@@ -560,6 +596,6 @@ Release candidate for 2.0.0. Everything below ships in 2.0.0.
 
 ---
 
-## [1.0.0] — 2026
+## [1.0.0] - 2026-07-09
 
 First stable release.
