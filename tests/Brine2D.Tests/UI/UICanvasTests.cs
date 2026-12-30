@@ -3653,6 +3653,78 @@ public class UICanvasTests
         canvas.ProcessGamepadInput(_input, true).Should().BeFalse();
     }
 
+    [Theory]
+    [InlineData(GamepadButton.A)]
+    [InlineData(GamepadButton.B)]
+    [InlineData(GamepadButton.DPadDown)]
+    [InlineData(GamepadButton.DPadLeft)]
+    public void ProcessGamepadInput_NothingToNavigate_DoesNotConsume(GamepadButton button)
+    {
+        var canvas = CreateCanvas();
+        canvas.Add(new UILabel("HUD", new Vector2(0, 0)));
+        SetGamepadConnected();
+        SetGamepadButtonPressed(button);
+
+        canvas.ProcessGamepadInput(_input, false).Should().BeFalse();
+    }
+
+    [Fact]
+    public void ProcessGamepadInput_A_WithNoFocusedWidget_DoesNotConsume()
+    {
+        var canvas = CreateCanvas();
+        canvas.Add(new UIButton("A", new Vector2(0, 0), new Vector2(100, 40)));
+        SetGamepadConnected();
+        SetGamepadButtonPressed(GamepadButton.A);
+
+        canvas.ProcessGamepadInput(_input, false).Should().BeFalse();
+    }
+
+    [Fact]
+    public void ProcessGamepadInput_DPadDown_WithFocusableWidget_Consumes()
+    {
+        var canvas = CreateCanvas();
+        canvas.Add(new UIButton("A", new Vector2(0, 0), new Vector2(100, 40)));
+        SetGamepadConnected();
+        SetGamepadButtonPressed(GamepadButton.DPadDown);
+
+        canvas.ProcessGamepadInput(_input, false).Should().BeTrue();
+    }
+
+    [Fact]
+    public void ProcessGamepadInput_A_WithFocusedWidget_Consumes()
+    {
+        var canvas = CreateCanvas();
+        canvas.Add(new UIButton("A", new Vector2(0, 0), new Vector2(100, 40)));
+        SetGamepadConnected();
+        SetGamepadButtonPressed(GamepadButton.DPadDown);
+        canvas.ProcessGamepadInput(_input, false);
+        ClearGamepadButtons();
+        SetGamepadButtonPressed(GamepadButton.A);
+
+        canvas.ProcessGamepadInput(_input, false).Should().BeTrue();
+    }
+
+    [Fact]
+    public void ProcessGamepadInput_WithDialog_A_Consumes()
+    {
+        var canvas = CreateCanvas();
+        canvas.Add(new UIDialog("T", "M", new Vector2(300, 200)));
+        SetGamepadConnected();
+        SetGamepadButtonPressed(GamepadButton.A);
+
+        canvas.ProcessGamepadInput(_input, false).Should().BeTrue();
+    }
+
+    [Fact]
+    public void ProcessKeyboardInput_Tab_WithNothingFocusable_DoesNotConsume()
+    {
+        var canvas = CreateCanvas();
+        canvas.Add(new UILabel("HUD", new Vector2(0, 0)));
+        _input.IsKeyPressed(Key.Tab).Returns(true);
+
+        canvas.ProcessKeyboardInput(_input, false).Should().BeFalse();
+    }
+
     [Fact]
     public void ProcessGamepadInput_DPadDown_FocusesFirstButton()
     {

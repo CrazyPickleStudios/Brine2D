@@ -5,6 +5,21 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [2.0.0-rc.9] - 2026
+
+### Fixed
+
+- **Worlds with tweens or sub-emitter callbacks lost those components when saved.** `PositionTweenComponent.Easing`
+  and `OnComplete`, and the `OnParticleSpawned` and `OnParticleDied` callbacks on `SubEmitterConfig`, are now
+  excluded from JSON serialization. Before this, serializing one with a delegate set failed, and the failure was
+  logged and the whole component dropped from the snapshot. Reattach the callbacks after restoring a world.
+- **`UICanvas` took gamepad and Tab input it had no use for.** `ProcessGamepadInput` reported the D-pad, left
+  stick, A and B as consumed whenever a gamepad was connected, and `ProcessKeyboardInput` consumed Tab even with
+  nothing to focus, so `UIConsumedGamepad` and `UIConsumedKeyboard` were true in scenes with only a HUD. The
+  canvas now consumes these only when they move focus or activate a focused widget, or while a dialog is open.
+
+---
+
 ## [2.0.0-rc.8] - 2026
 
 ### Changed

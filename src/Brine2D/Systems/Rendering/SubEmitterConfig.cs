@@ -3,6 +3,7 @@ using Brine2D.ECS.Components;
 using Brine2D.Rendering;
 using Brine2D.Rendering.TextureAtlas;
 using System.Numerics;
+using System.Text.Json.Serialization;
 
 namespace Brine2D.Systems.Rendering;
 
@@ -234,6 +235,7 @@ public sealed class SubEmitterConfig
     /// Optional callback invoked immediately after a sub-particle is spawned and added to
     /// the active list. Do not hold a reference to the particle beyond the callback.
     /// </summary>
+    [JsonIgnore]
     public Action<Particle>? OnParticleSpawned { get; set; }
 
     /// <summary>
@@ -241,5 +243,6 @@ public sealed class SubEmitterConfig
     /// passed with its final state and is returned to the pool immediately after the
     /// callback returns. Do not hold a reference to the particle.
     /// </summary>
+    [JsonIgnore]
     public Action<Particle>? OnParticleDied { get; set; }
 }

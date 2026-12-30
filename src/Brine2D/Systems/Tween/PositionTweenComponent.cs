@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Text.Json.Serialization;
 using Brine2D.ECS;
 using Brine2D.UI;
 
@@ -65,7 +66,8 @@ public class PositionTweenComponent : Component
         }
     }
 
-    /// <summary>Easing function from normalised time [0,1] to normalised progress. Linear when <c>null</c>.</summary>
+    /// <summary>Easing function from normalised time [0,1] to normalised progress. Linear when <c>null</c>. Not serialized.</summary>
+    [JsonIgnore]
     public Func<float, float>? Easing { get; set; }
 
     /// <summary>What happens when the tween reaches its end.</summary>
@@ -74,7 +76,8 @@ public class PositionTweenComponent : Component
     /// <summary>Destroys the entity when a <see cref="UITweenLoopMode.Once"/> tween completes.</summary>
     public bool DestroyOnComplete { get; set; }
 
-    /// <summary>Invoked once when a <see cref="UITweenLoopMode.Once"/> tween completes.</summary>
+    /// <summary>Invoked once when a <see cref="UITweenLoopMode.Once"/> tween completes. Not serialized.</summary>
+    [JsonIgnore]
     public Action? OnComplete { get; set; }
 
     /// <summary>Whether the tween has finished. Always false for looping tweens.</summary>

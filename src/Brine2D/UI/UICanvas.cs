@@ -1016,7 +1016,9 @@ public class UICanvas : IInputLayer, IDisposable
     /// Processes gamepad input for UI navigation. Returns <c>true</c> if input was consumed.
     /// D-Pad/left-stick up/down cycles focus; left/right nudges sliders or switches tabs.
     /// A activates the focused widget; B dismisses the active modal dialog.
-    /// Navigation is scoped to the dialog when one is active.
+    /// Navigation is scoped to the dialog when one is active. Outside a dialog, input is only consumed
+    /// when it moved focus or acted on a focused widget, so a game's own gamepad controls still work
+    /// on a canvas with nothing to navigate.
     /// </summary>
     public bool ProcessGamepadInput(IInputContext input, bool consumed, int gamepadIndex = 0)
     {
@@ -1054,13 +1056,18 @@ public class UICanvas : IInputLayer, IDisposable
             return true;
         }
 
+        bool handled = false;
+
         if (down)
-            CycleFocusableWidgets(isReverse: false, input);
+            handled = CycleFocusableWidgets(isReverse: false, input);
         else if (up)
-            CycleFocusableWidgets(isReverse: true, input);
+            handled = CycleFocusableWidgets(isReverse: true, input);
 
         if (_focusedWidget != null && (activate || left || right))
+        {
             ActivateFocusedWidget(input, activate, left, right);
+            handled = true;
+        }
 
         if (_focusedTabContainer != null)
         {
@@ -1068,7 +1075,7 @@ public class UICanvas : IInputLayer, IDisposable
             if (left) { _focusedTabContainer.SelectPreviousTab(); return true; }
         }
 
-        return anyNav;
+        return handled;
     }
 
     /// <summary>
@@ -1264,8 +1271,8 @@ public class UICanvas : IInputLayer, IDisposable
                 _focusedTextArea.InsertTab();
                 return true;
             }
-            CycleFocusableWidgets(input);
-            return true;
+            if (CycleFocusableWidgets(input))
+                return true;
         }
 
         // Escape blurs any focused text field (when no modal dialog is intercepting Escape).
@@ -1534,13 +1541,13 @@ public class UICanvas : IInputLayer, IDisposable
         ScrollFocusedWidgetIntoView(_focusedWidget);
     }
 
-    private void CycleFocusableWidgets(IInputContext input)
+    private bool CycleFocusableWidgets(IInputContext input)
     {
         bool reverse = input.IsKeyDown(Key.LeftShift) || input.IsKeyDown(Key.RightShift);
-        CycleFocusableWidgets(isReverse: reverse, input);
+        return CycleFocusableWidgets(isReverse: reverse, input);
     }
 
-    private void CycleFocusableWidgets(bool isReverse, IInputContext input)
+    private bool CycleFocusableWidgets(bool isReverse, IInputContext input)
     {
         var widgets = new List<IUIComponent>();
         // Collect in add order so widgets with the default (tied) TabIndex cycle in the
@@ -1549,7 +1556,7 @@ public class UICanvas : IInputLayer, IDisposable
         foreach (var component in _components)
             CollectFocusableWidgets(component, widgets);
 
-        if (widgets.Count == 0) return;
+        if (widgets.Count == 0) return false;
 
         widgets.StableSortByTabIndex();
 
@@ -1564,6 +1571,7 @@ public class UICanvas : IInputLayer, IDisposable
         _focusedWidget = widgets[nextIndex];
         ApplyWidgetFocus(_focusedWidget, true, input);
         ScrollFocusedWidgetIntoView(_focusedWidget);
+        return true;
     }
 
     private void ClearWidgetFocus()

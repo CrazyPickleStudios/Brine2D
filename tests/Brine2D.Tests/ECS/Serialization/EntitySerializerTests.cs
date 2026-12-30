@@ -7,6 +7,8 @@ using Brine2D.ECS.Serialization;
 using Brine2D.ECS.Systems;
 using Brine2D.Rendering;
 using Brine2D.Systems.Rendering;
+using Brine2D.Systems.Tween;
+using Brine2D.UI;
 using NSubstitute;
 using Xunit;
 
@@ -29,6 +31,81 @@ public class EntitySerializerTests : TestBase
         var snapshot = _serializer.CreateSnapshot(entity);
 
         Assert.False(snapshot.IsActive);
+    }
+
+    [Fact]
+    public void CreateSnapshot_PositionTweenWithEasingAndCallback_DoesNotThrow()
+    {
+        var world = CreateTestWorld();
+        var entity = world.CreateEntity("Tween");
+        entity.AddComponent<PositionTweenComponent>(t =>
+        {
+            t.To = new Vector2(100f, 50f);
+            t.Easing = UIEasing.CubicOut;
+            t.OnComplete = () => { };
+        });
+        world.Flush();
+
+        var exception = Record.Exception(() => _serializer.CreateSnapshot(entity));
+
+        Assert.Null(exception);
+    }
+
+    [Fact]
+    public void RestoreEntity_PositionTweenWithEasingAndCallback_KeepsPlainSettings()
+    {
+        var world = CreateTestWorld();
+        var entity = world.CreateEntity("Tween");
+        entity.AddComponent<PositionTweenComponent>(t =>
+        {
+            t.From = new Vector2(1f, 2f);
+            t.To = new Vector2(100f, 50f);
+            t.Duration = 2.5f;
+            t.LoopMode = UITweenLoopMode.PingPong;
+            t.Easing = UIEasing.CubicOut;
+            t.OnComplete = () => { };
+        });
+        world.Flush();
+
+        var snapshot = _serializer.CreateSnapshot(entity);
+        var world2 = CreateTestWorld();
+        var restored = _serializer.RestoreEntity(world2, snapshot);
+        world2.Flush();
+
+        var tween = restored.GetComponent<PositionTweenComponent>();
+        Assert.NotNull(tween);
+        Assert.Equal(new Vector2(1f, 2f), tween!.From);
+        Assert.Equal(new Vector2(100f, 50f), tween.To);
+        Assert.Equal(2.5f, tween.Duration);
+        Assert.Equal(UITweenLoopMode.PingPong, tween.LoopMode);
+        Assert.Null(tween.Easing);
+        Assert.Null(tween.OnComplete);
+    }
+
+    [Fact]
+    public void RestoreEntity_ParticleEmitterWithSubEmitterCallbacks_KeepsEmitter()
+    {
+        var world = CreateTestWorld();
+        var entity = world.CreateEntity("Emitter");
+        entity.AddComponent<ParticleEmitterComponent>(e =>
+        {
+            e.BirthSubEmitters =
+            [
+                new SubEmitterConfig { OnParticleSpawned = _ => { }, OnParticleDied = _ => { } }
+            ];
+        });
+        world.Flush();
+
+        var snapshot = _serializer.CreateSnapshot(entity);
+        var world2 = CreateTestWorld();
+        var restored = _serializer.RestoreEntity(world2, snapshot);
+        world2.Flush();
+
+        var emitter = restored.GetComponent<ParticleEmitterComponent>();
+        Assert.NotNull(emitter);
+        Assert.NotNull(emitter!.BirthSubEmitters);
+        Assert.Single(emitter.BirthSubEmitters!);
+        Assert.Null(emitter.BirthSubEmitters![0].OnParticleSpawned);
     }
 
     #endregion
