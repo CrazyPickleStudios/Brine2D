@@ -39,6 +39,23 @@ public interface IUIComponent
     int TabIndex { get; set; }
 
     /// <summary>
+    /// Whether Tab and gamepad navigation can move focus to this component, and whether
+    /// <see cref="UICanvas.SetFocus"/> accepts it. Set to <c>false</c> to keep a control out of
+    /// keyboard and gamepad navigation while it stays visible and clickable with the mouse.
+    /// Defaults to <c>true</c> on controls that can take focus. Components that are never focus
+    /// targets, such as labels and panels, return <c>false</c> and ignore the setter.
+    /// </summary>
+    /// <remarks>
+    /// Clearing this on a control that already has focus does not remove that focus. It only stops
+    /// navigation from landing on the control again.
+    /// </remarks>
+    bool Focusable
+    {
+        get => false;
+        set { }
+    }
+
+    /// <summary>
     /// Visual and input stacking order. Higher values render on top; equal values fall back
     /// to canvas add-order (last-added on top). Defaults to <c>0</c>.
     /// </summary>

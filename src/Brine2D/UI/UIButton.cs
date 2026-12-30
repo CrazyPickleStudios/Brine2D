@@ -16,6 +16,7 @@ public class UIButton : IUIComponent, IAnchoredUIComponent
     public bool Visible { get; set; } = true;
     public bool Enabled { get; set; } = true;
     public int TabIndex { get; set; } = int.MaxValue;
+        public bool Focusable { get; set; } = true;
     public int ZOrder { get; set; } = 0;
     public string? Name { get; set; }
 

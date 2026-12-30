@@ -18,6 +18,7 @@ public class UIScrollView : IUIComponent, IAnchoredUIComponent
     public bool Enabled { get; set; } = true;
     public UITooltip? Tooltip { get; set; }
     public int TabIndex { get; set; } = int.MaxValue;
+        public bool Focusable { get; set; } = true;
     public int ZOrder { get; set; } = 0;
     public string? Name { get; set; }
 

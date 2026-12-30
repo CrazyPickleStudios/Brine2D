@@ -1439,11 +1439,13 @@ public class UICanvas : IInputLayer, IDisposable
             case UIDropdown:
             case UIVirtualListBase:
             case UITreeView:
-                results.Add(component);
+                if (component.Focusable)
+                    results.Add(component);
                 return;
 
             case UITabContainer tab:
-                results.Add(tab);
+                if (tab.Focusable)
+                    results.Add(tab);
                 foreach (var child in tab.GetTabComponents(tab.SelectedTabIndex))
                     CollectFocusableWidgets(child, results);
                 return;
@@ -1455,7 +1457,7 @@ public class UICanvas : IInputLayer, IDisposable
                     CollectFocusableWidgets(child, svChildren);
                 if (svChildren.Count > 0)
                     results.AddRange(svChildren);
-                else
+                else if (sv.Focusable)
                     results.Add(sv);
                 return;
             }
@@ -1589,11 +1591,12 @@ public class UICanvas : IInputLayer, IDisposable
     /// <see cref="UISlider"/>, <see cref="UIRadioButton"/>, <see cref="UIDropdown"/>,
     /// <see cref="UIScrollView"/>, <see cref="UITabContainer"/>, or <see cref="UITextInput"/>).
     /// Returns <c>true</c> when focus was applied, <c>false</c> if the component is
-    /// not focusable, not enabled, or not visible.
+    /// not focusable (including when its <see cref="IUIComponent.Focusable"/> is <c>false</c>),
+    /// not enabled, or not visible.
     /// </summary>
     public bool SetFocus(IUIComponent component)
     {
-        if (!component.Enabled || !component.Visible)
+        if (!component.Enabled || !component.Visible || !component.Focusable)
             return false;
 
         if (component is not (UIButton or UICheckbox or UISlider or UISpinBox or UIRadioButton

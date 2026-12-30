@@ -5,6 +5,20 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [2.0.0-rc.10] - 2026
+
+### Added
+
+- **`IUIComponent.Focusable`.** Set it to `false` to keep a control out of Tab and gamepad navigation while it
+  stays visible and clickable, which `Enabled = false` does not allow. It defaults to `true` on `UIButton`,
+  `UICheckbox`, `UISlider`, `UISpinBox`, `UIRadioButton`, `UIDropdown`, `UITextInput`, `UITextArea`,
+  `UIVirtualListBase` (and so its list controls), `UITreeView`, `UITabContainer` and `UIScrollView`. It is a default interface member that
+  returns `false`, so existing `IUIComponent` implementations still compile and stay out of navigation as before.
+  `UICanvas.SetFocus` returns `false` for a non-focusable component. Clearing it on the control that currently has
+  focus does not remove that focus.
+
+---
+
 ## [2.0.0-rc.9] - 2026
 
 ### Fixed

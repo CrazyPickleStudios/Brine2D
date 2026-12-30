@@ -3333,6 +3333,190 @@ public class UICanvasTests
         canvas.FocusedWidget.Should().BeNull();
     }
 
+    [Fact]
+    public void SetFocus_NonFocusableButton_ReturnsFalse()
+    {
+        var canvas = CreateCanvas();
+        var btn = new UIButton("X", new Vector2(0, 0), new Vector2(100, 40)) { Focusable = false };
+        canvas.Add(btn);
+
+        var result = canvas.SetFocus(btn);
+
+        result.Should().BeFalse();
+        canvas.FocusedWidget.Should().BeNull();
+        btn.IsFocused.Should().BeFalse();
+    }
+
+    [Fact]
+    public void Focusable_DefaultsToTrue_OnFocusCapableWidgets()
+    {
+        IUIComponent[] widgets =
+        [
+            new UIButton("X", Vector2.Zero, new Vector2(100, 40)),
+            new UICheckbox("X", Vector2.Zero),
+            new UISlider(Vector2.Zero, new Vector2(200, 20)),
+            new UITextInput(Vector2.Zero, new Vector2(200, 30)),
+            new UITextArea(Vector2.Zero, new Vector2(200, 80)),
+            new UIScrollView(Vector2.Zero, new Vector2(200, 100)),
+            new UITabContainer(Vector2.Zero, new Vector2(200, 100))
+        ];
+
+        widgets.Should().OnlyContain(w => w.Focusable);
+    }
+
+    [Fact]
+    public void Focusable_OnLabel_IsFalseAndIgnoresSetter()
+    {
+        IUIComponent label = new UILabel("hi", Vector2.Zero);
+
+        label.Focusable = true;
+
+        label.Focusable.Should().BeFalse();
+    }
+
+    [Fact]
+    public void ProcessGamepadInput_DPadDown_SkipsNonFocusableButton()
+    {
+        var canvas = CreateCanvas();
+        var skipped = new UIButton("A", new Vector2(0, 0), new Vector2(100, 40)) { Focusable = false };
+        var target = new UIButton("B", new Vector2(0, 50), new Vector2(100, 40));
+        canvas.Add(skipped);
+        canvas.Add(target);
+        SetGamepadConnected();
+        SetGamepadButtonPressed(GamepadButton.DPadDown);
+
+        canvas.ProcessGamepadInput(_input, false);
+
+        target.IsFocused.Should().BeTrue();
+        skipped.IsFocused.Should().BeFalse();
+    }
+
+    [Fact]
+    public void ProcessGamepadInput_DPadDown_CyclesOnlyFocusableButtons()
+    {
+        var canvas = CreateCanvas();
+        var first = new UIButton("A", new Vector2(0, 0), new Vector2(100, 40));
+        var skipped = new UIButton("B", new Vector2(0, 50), new Vector2(100, 40)) { Focusable = false };
+        var last = new UIButton("C", new Vector2(0, 100), new Vector2(100, 40));
+        canvas.Add(first);
+        canvas.Add(skipped);
+        canvas.Add(last);
+        SetGamepadConnected();
+
+        SetGamepadButtonPressed(GamepadButton.DPadDown);
+        canvas.ProcessGamepadInput(_input, false);
+        canvas.ProcessGamepadInput(_input, false);
+
+        last.IsFocused.Should().BeTrue();
+        skipped.IsFocused.Should().BeFalse();
+    }
+
+    [Fact]
+    public void ProcessGamepadInput_OnlyNonFocusableButtons_DoesNotConsume()
+    {
+        var canvas = CreateCanvas();
+        canvas.Add(new UIButton("A", new Vector2(0, 0), new Vector2(100, 40)) { Focusable = false });
+        canvas.Add(new UIButton("B", new Vector2(0, 50), new Vector2(100, 40)) { Focusable = false });
+        SetGamepadConnected();
+        SetGamepadButtonPressed(GamepadButton.DPadDown);
+
+        canvas.ProcessGamepadInput(_input, false).Should().BeFalse();
+        canvas.FocusedWidget.Should().BeNull();
+    }
+
+    [Fact]
+    public void ProcessKeyboardInput_Tab_SkipsNonFocusableButton()
+    {
+        var canvas = CreateCanvas();
+        var skipped = new UIButton("A", new Vector2(0, 0), new Vector2(100, 40)) { Focusable = false };
+        var target = new UIButton("B", new Vector2(0, 50), new Vector2(100, 40));
+        canvas.Add(skipped);
+        canvas.Add(target);
+        _input.IsKeyPressed(Key.Tab).Returns(true);
+
+        canvas.ProcessKeyboardInput(_input, false);
+
+        target.IsFocused.Should().BeTrue();
+        skipped.IsFocused.Should().BeFalse();
+    }
+
+    [Fact]
+    public void ProcessKeyboardInput_Tab_OnlyNonFocusableButtons_DoesNotConsume()
+    {
+        var canvas = CreateCanvas();
+        canvas.Add(new UIButton("A", new Vector2(0, 0), new Vector2(100, 40)) { Focusable = false });
+        _input.IsKeyPressed(Key.Tab).Returns(true);
+
+        canvas.ProcessKeyboardInput(_input, false).Should().BeFalse();
+    }
+
+    [Fact]
+    public void Focusable_ReenabledAtRuntime_ButtonBecomesReachableAgain()
+    {
+        var canvas = CreateCanvas();
+        var btn = new UIButton("A", new Vector2(0, 0), new Vector2(100, 40)) { Focusable = false };
+        canvas.Add(btn);
+        SetGamepadConnected();
+        SetGamepadButtonPressed(GamepadButton.DPadDown);
+        canvas.ProcessGamepadInput(_input, false);
+        btn.IsFocused.Should().BeFalse();
+
+        btn.Focusable = true;
+        canvas.ProcessGamepadInput(_input, false);
+
+        btn.IsFocused.Should().BeTrue();
+    }
+
+    [Fact]
+    public void ProcessGamepadInput_NonFocusableButtonInsidePanel_IsSkipped()
+    {
+        var canvas = CreateCanvas();
+        var panel = new UIPanel(new Vector2(0, 0), new Vector2(300, 200));
+        var skipped = new UIButton("A", new Vector2(0, 0), new Vector2(100, 40)) { Focusable = false };
+        var target = new UIButton("B", new Vector2(0, 50), new Vector2(100, 40));
+        panel.AddChild(skipped);
+        panel.AddChild(target);
+        canvas.Add(panel);
+        SetGamepadConnected();
+        SetGamepadButtonPressed(GamepadButton.DPadDown);
+
+        canvas.ProcessGamepadInput(_input, false);
+
+        target.IsFocused.Should().BeTrue();
+        skipped.IsFocused.Should().BeFalse();
+    }
+
+    [Fact]
+    public void ProcessMouseInput_NonFocusableButton_StillFiresOnClick()
+    {
+        var canvas = CreateCanvas();
+        var button = new UIButton("Test", new Vector2(0, 0), new Vector2(100, 100)) { Focusable = false };
+        bool clicked = false;
+        button.OnClick += () => clicked = true;
+        canvas.Add(button);
+
+        SimulateButtonClick(canvas, button);
+
+        clicked.Should().BeTrue();
+    }
+
+    [Fact]
+    public void ProcessKeyboardInput_Tab_InDialog_SkipsNonFocusableButton()
+    {
+        var canvas = CreateCanvas();
+        var dialog = new UIDialog("T", "M", new Vector2(400, 200));
+        var skipped = dialog.AddButton("No", () => { });
+        var target = dialog.AddButton("Yes", () => { });
+        skipped.Focusable = false;
+        canvas.Add(dialog);
+        _input.IsKeyPressed(Key.Tab).Returns(true);
+
+        canvas.ProcessKeyboardInput(_input, false);
+
+        target.IsFocused.Should().BeTrue();
+        skipped.IsFocused.Should().BeFalse();
+    }
+
     #endregion
 
     #region UITabContainer keyboard tab-switching via click focus
