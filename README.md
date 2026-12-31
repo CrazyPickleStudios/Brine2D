@@ -1310,12 +1310,12 @@ public async Task Player_TakingDamage_Dies_At_Zero_HP()
 
     await using var game = builder.Build();
 
-    // Run your scene on a background thread; test thread stays free
+    // The game runs on its own thread, so the test thread stays free
     var runTask = game.RunAsync<GameScene>();
 
     // ... assert things ...
 
-    game.Services.GetRequiredService<GameLoop>().Stop();
+    game.Services.GetRequiredService<IGameContext>().RequestExit();
     await runTask;
 }
 ~~~
