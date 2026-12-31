@@ -174,3 +174,131 @@ public class AssetGeneratorTests : IClassFixture<AssetGeneratorFixture>
         _fixture.Generated.Should().Contain("public const string Sprite = \"assets/shaders/sprite.hlsl\";");
     }
 }
+
+public sealed class AssetGeneratorIncrementalTests : IDisposable
+{
+    private readonly string _root = Path.Combine(Path.GetTempPath(), "b2d-assetinc-" + Guid.NewGuid().ToString("N"));
+
+    private string _lastOutput = string.Empty;
+
+
+    public AssetGeneratorIncrementalTests()
+    {
+        Directory.CreateDirectory(Path.Combine(_root, "assets"));
+        File.WriteAllBytes(Path.Combine(_root, "assets", "a.png"), []);
+        File.WriteAllBytes(Path.Combine(_root, "assets", "b.png"), []);
+
+        File.WriteAllText(Path.Combine(_root, "Gen.csproj"), $"""
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup>
+                <TargetFramework>net10.0</TargetFramework>
+                <Nullable>enable</Nullable>
+                <RootNamespace>Gen</RootNamespace>
+                <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+                <Brine2DAssetsOutputFile>obj/Brine2D.Assets.generated.cs</Brine2DAssetsOutputFile>
+              </PropertyGroup>
+              <Import Project="{FindTargets()}" />
+            </Project>
+            """);
+
+        WriteSource("A");
+    }
+
+    private string GeneratedPath => Path.Combine(_root, "obj", "Brine2D.Assets.generated.cs");
+
+    public void Dispose()
+    {
+        try { Directory.Delete(_root, recursive: true); }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+    }
+
+    [Fact]
+    public void AssetCopiedWithOldTimestamp_IsGenerated()
+    {
+        Build().Should().BeTrue();
+
+        var path = Path.Combine(_root, "assets", "c.png");
+        File.WriteAllBytes(path, []);
+        File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddDays(-30));
+        WriteSource("C");
+
+        Build().Should().BeTrue(_lastOutput);
+        File.ReadAllText(GeneratedPath).Should().Contain("public const string C = \"assets/c.png\";");
+    }
+
+    [Fact]
+    public void AssetDeleted_IsRemovedFromGeneratedFile()
+    {
+        Build().Should().BeTrue();
+        File.ReadAllText(GeneratedPath).Should().Contain("public const string B = \"assets/b.png\";");
+
+        File.Delete(Path.Combine(_root, "assets", "b.png"));
+
+        Build().Should().BeTrue(_lastOutput);
+        File.ReadAllText(GeneratedPath).Should().NotContain("assets/b.png");
+    }
+
+    [Fact]
+    public void AssetRenamed_UpdatesGeneratedFile()
+    {
+        Build().Should().BeTrue();
+
+        File.Move(Path.Combine(_root, "assets", "b.png"), Path.Combine(_root, "assets", "renamed.png"));
+
+        Build().Should().BeTrue(_lastOutput);
+        var generated = File.ReadAllText(GeneratedPath);
+        generated.Should().Contain("public const string Renamed = \"assets/renamed.png\";");
+        generated.Should().NotContain("assets/b.png");
+    }
+
+    [Fact]
+    public void RebuildWithNoAssetChanges_LeavesGeneratedFileUntouchedAndStillCompiles()
+    {
+        Build().Should().BeTrue();
+        var written = File.GetLastWriteTimeUtc(GeneratedPath);
+
+        WriteSource("B");
+
+        Build().Should().BeTrue(_lastOutput);
+        File.GetLastWriteTimeUtc(GeneratedPath).Should().Be(written);
+    }
+
+    private void WriteSource(string constant)
+    {
+        File.WriteAllText(Path.Combine(_root, "Use.cs"), $"namespace Gen; public static class Use {{ public const string Value = Assets.{constant}; }}");
+    }
+
+    private bool Build()
+    {
+        var startInfo = new ProcessStartInfo("dotnet", "build -nologo -v:q -nodeReuse:false -p:UseSharedCompilation=false")
+        {
+            WorkingDirectory = _root,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true
+        };
+        startInfo.Environment["DOTNET_CLI_TELEMETRY_OPTOUT"] = "1";
+        startInfo.Environment["DOTNET_NOLOGO"] = "1";
+
+        using var process = Process.Start(startInfo)!;
+        var stdout = process.StandardOutput.ReadToEndAsync();
+        var stderr = process.StandardError.ReadToEndAsync();
+        process.WaitForExit();
+        _lastOutput = stdout.Result + stderr.Result;
+        return process.ExitCode == 0;
+    }
+
+    private static string FindTargets()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir != null)
+        {
+            var candidate = Path.Combine(dir.FullName, "src", "Brine2D.Build", "Brine2D.Build.targets");
+            if (File.Exists(candidate))
+                return candidate;
+            dir = dir.Parent;
+        }
+
+        throw new FileNotFoundException("Brine2D.Build.targets not found above " + AppContext.BaseDirectory);
+    }
+}

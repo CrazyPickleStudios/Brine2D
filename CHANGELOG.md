@@ -39,6 +39,15 @@ breaking changes in 2.0.0-rc.1. This section covers what was added after 2.0.0-r
 - **`Brine2D.Build` 1.2.1.** The package README no longer says the package is unpublished and shows the current
   version. There are no code changes.
 
+### Fixed
+
+- **`Brine2D.Build` 1.2.2: the generated `Assets` file could be stale after assets were copied, deleted or renamed.**
+  The generation target only ran when an asset's timestamp was newer than the generated file. Copied files often
+  keep their old timestamps, a rename keeps the modified time, and a deletion leaves nothing newer, so the build
+  could reuse an old `Brine2D.Assets.generated.cs` and fail with errors about missing constants, despite the header
+  promising it rebuilds when files are added, removed or renamed. The target now runs every build and only rewrites
+  the file when its content changes, so compilation stays incremental. Fresh clones and CI were not affected.
+
 ---
 
 ## [2.0.0-rc.12] - 2026-12-30

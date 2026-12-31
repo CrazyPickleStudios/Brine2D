@@ -18,7 +18,7 @@ dotnet add package Brine2D.Build
 Or in your `.csproj`:
 
 ~~~xml
-<PackageReference Include="Brine2D.Build" Version="1.2.1" />
+<PackageReference Include="Brine2D.Build" Version="1.2.2" />
 ~~~
 
 That's it. The `.targets` file is imported automatically by NuGet. No further configuration required.
@@ -227,7 +227,9 @@ All properties are optional. Override any of them in your `.csproj`:
 
 ## Incremental Builds
 
-The generation target uses MSBuild `Inputs`/`Outputs`; it only runs when a file in your assets folder is newer than the generated `.cs` file.
+The generation target runs on every build and rewrites the generated `.cs` file only when its content would change, so adding, deleting, renaming or copying an asset is always picked up, whatever the file's timestamp. When nothing changed, the generated file is left untouched and compilation stays incremental.
+
+Before 1.2.2 the target compared file timestamps (`Inputs`/`Outputs`). A copied file that kept an old timestamp, a deleted file, or a renamed file could leave a stale generated file and fail the build with errors about missing constants. If you hit that on an older version, delete the `Brine2D.Assets.generated.cs` file in `obj/` or upgrade.
 
 ---
 

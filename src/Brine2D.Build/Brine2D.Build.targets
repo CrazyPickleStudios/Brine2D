@@ -269,7 +269,7 @@ if (newContent != existing)
     <UpToDateCheckBuilt Include="$(Brine2DAssetsOutputFile)" />
   </ItemGroup>
 
-  <!-- Collect asset files (separate target so Inputs/Outputs can reference them) -->
+  <!-- Collect asset files -->
   <Target Name="_Brine2DCollectAssets"
           Condition="'$(Brine2DGenerateAssets)' == 'true' And Exists('$(Brine2DAssetsFolder)')">
     <ItemGroup>
@@ -279,15 +279,14 @@ if (newContent != existing)
 
   <!--
     Main generation target.
-    Inputs/Outputs enables true incremental builds: the task only runs when an
-    asset file is newer than the generated .cs file. On clean, unchanged builds
-    this target is completely skipped.
+    Deliberately has no Inputs/Outputs. Those compare timestamps, which miss deleted files,
+    renamed files (a rename keeps the modified time) and copied files that keep an old
+    timestamp, leaving a stale generated file. The task only writes the output when its
+    content changed, so running it on every build keeps CoreCompile incremental.
   -->
   <Target Name="Brine2DGenerateAssets"
           BeforeTargets="CoreCompile"
           DependsOnTargets="_Brine2DCollectAssets"
-          Inputs="@(_Brine2DAssetFile)"
-          Outputs="$(Brine2DAssetsOutputFile)"
           Condition="'$(Brine2DGenerateAssets)' == 'true' And Exists('$(Brine2DAssetsFolder)')">
 
     <GenerateBrine2DAssets
