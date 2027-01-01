@@ -5,6 +5,23 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [Unreleased]
+
+### Added
+
+- **`GameApplication.Run<TScene>()`.** A blocking counterpart to `RunAsync<TScene>()` that runs the game on the calling
+  thread instead of a new one, with the same scene factory overload. Call it from the main thread, without awaiting
+  anything first. macOS and iOS require windows and events on the main thread, so use `Run` there; on those platforms
+  it throws if called from another thread.
+
+### Deprecated
+
+- **`GameApplication.RunAsync<TScene>()`.** It still works the same way, but using it now produces a compiler
+  warning (CS0618). In most programs `await game.RunAsync<TScene>();` becomes `game.Run<TScene>();`. If your code
+  needs to carry on while the game runs, such as a headless test, use `Task.Run(() => game.Run<TScene>())`.
+
+---
+
 ## [2.0.0] - 2026-12-31
 
 First stable 2.0 release. It includes everything in the release candidates listed below, starting with the

@@ -51,7 +51,8 @@ public sealed class GameApplication : IAsyncDisposable
     /// </returns>
     /// <remarks>
     /// The game runs on a dedicated thread; SDL3 window events are posted to and must be polled
-    /// from the thread that created the window.
+    /// from the thread that created the window. macOS and iOS require that to be the main thread,
+    /// so use <see cref="Run{TScene}(CancellationToken)"/> there.
     /// <para>
     /// The initial scene is loaded synchronously before the game loop starts, so a
     /// <see cref="LoadingScene"/> cannot be displayed during this first load. To show a loading
@@ -61,6 +62,7 @@ public sealed class GameApplication : IAsyncDisposable
     /// </remarks>
     /// <exception cref="InvalidOperationException">Thrown if the game is already running.</exception>
     /// <exception cref="ObjectDisposedException">Thrown if the application has been disposed.</exception>
+    [Obsolete("Use Run<TScene>() from the main thread instead. RunAsync starts a separate game thread, which macOS and iOS do not allow.")]
     public Task RunAsync<TScene>(CancellationToken cancellationToken = default)
         where TScene : Scene
         => RunAsync<TScene>(sceneFactory: null, cancellationToken);
@@ -93,24 +95,95 @@ public sealed class GameApplication : IAsyncDisposable
     /// </example>
     /// <exception cref="InvalidOperationException">Thrown if the game is already running.</exception>
     /// <exception cref="ObjectDisposedException">Thrown if the application has been disposed.</exception>
+    [Obsolete("Use Run<TScene>() from the main thread instead. RunAsync starts a separate game thread, which macOS and iOS do not allow.")]
     public Task RunAsync<TScene>(
         Func<IServiceProvider, TScene>? sceneFactory,
         CancellationToken cancellationToken = default)
         where TScene : Scene
-        => RunOnGameThread(token =>
+        => RunOnGameThread(GameSession(sceneFactory), cancellationToken);
+
+    /// <summary>
+    /// Runs the game on the calling thread with the specified initial scene, and blocks until the game exits.
+    /// </summary>
+    /// <typeparam name="TScene">The initial scene type to load.</typeparam>
+    /// <param name="cancellationToken">Token to cancel the game execution.</param>
+    /// <remarks>
+    /// <para>
+    /// Call this from the program's main thread. macOS and iOS require windows and events to be handled there,
+    /// and on those platforms this method throws if called from any other thread. Code after an <c>await</c>
+    /// usually resumes on a thread-pool thread, so do not await anything before calling it.
+    /// </para>
+    /// <para>
+    /// While the game runs, <see cref="SynchronizationContext.Current"/> is <see langword="null"/> on the calling
+    /// thread, so that blocking on asynchronous scene loading cannot deadlock. The previous context and thread
+    /// priority are restored before this method returns.
+    /// </para>
+    /// <para>
+    /// The initial scene is loaded synchronously before the game loop starts, so a
+    /// <see cref="LoadingScene"/> cannot be displayed during this first load.
+    /// </para>
+    /// </remarks>
+    /// <exception cref="InvalidOperationException">
+    /// Thrown if the game is already running, or on macOS and iOS if not called from the main thread.
+    /// </exception>
+    /// <exception cref="ObjectDisposedException">Thrown if the application has been disposed.</exception>
+    /// <exception cref="OperationCanceledException">Thrown if the game is cancelled during startup.</exception>
+    public void Run<TScene>(CancellationToken cancellationToken = default)
+        where TScene : Scene
+        => Run<TScene>(sceneFactory: null, cancellationToken);
+
+    /// <summary>
+    /// Runs the game on the calling thread with a custom scene factory, and blocks until the game exits.
+    /// Use this when you need to pass runtime data to the initial scene that DI alone cannot provide.
+    /// Pass <see langword="null"/> for <paramref name="sceneFactory"/> to use standard DI resolution.
+    /// </summary>
+    /// <typeparam name="TScene">The initial scene type to load.</typeparam>
+    /// <param name="sceneFactory">
+    /// Factory function to create the scene, or <see langword="null"/> to resolve via DI.
+    /// </param>
+    /// <param name="cancellationToken">Token to cancel the game execution.</param>
+    /// <remarks>See <see cref="Run{TScene}(CancellationToken)"/> for the threading requirements.</remarks>
+    /// <example>
+    /// <code>
+    /// game.Run&lt;GameScene&gt;(sp =>
+    ///     new GameScene(sp.GetRequiredService&lt;IRenderer&gt;(), levelNumber: 5));
+    /// </code>
+    /// </example>
+    /// <exception cref="InvalidOperationException">
+    /// Thrown if the game is already running, or on macOS and iOS if not called from the main thread.
+    /// </exception>
+    /// <exception cref="ObjectDisposedException">Thrown if the application has been disposed.</exception>
+    /// <exception cref="OperationCanceledException">Thrown if the game is cancelled during startup.</exception>
+    public void Run<TScene>(
+        Func<IServiceProvider, TScene>? sceneFactory,
+        CancellationToken cancellationToken = default)
+        where TScene : Scene
+    {
+        ObjectDisposedException.ThrowIf(_disposed == 1, this);
+        ThrowIfNotOnRequiredMainThread();
+
+        var (token, completion) = BeginRun(cancellationToken);
+
+        var thread = Thread.CurrentThread;
+        var previousPriority = thread.Priority;
+        var previousContext = SynchronizationContext.Current;
+
+        try
         {
-            Services.GetRequiredService<GameEngine>()
-                .InitializeAsync(token).GetAwaiter().GetResult();
+            thread.Priority = _options.GameThreadPriority;
+            SynchronizationContext.SetSynchronizationContext(null);
 
-            Services.GetRequiredService<SceneManager>()
-                .LoadInitialSceneAsync(sceneFactory, token)
-                .GetAwaiter().GetResult();
+            ExecuteGame(GameSession(sceneFactory), token, completion);
+        }
+        finally
+        {
+            SynchronizationContext.SetSynchronizationContext(previousContext);
+            thread.Priority = previousPriority;
+        }
 
-            _logger.LogInformation("Game initialized on thread {ThreadId}, starting event loop...",
-                Environment.CurrentManagedThreadId);
-
-            Services.GetRequiredService<GameLoop>().Run(token);
-        }, cancellationToken);
+        // Rethrows a fatal game exception or cancellation on the caller, as awaiting RunAsync does.
+        completion.Task.GetAwaiter().GetResult();
+    }
 
     /// <summary>
     /// Disposes the game application and releases all resources.
@@ -177,14 +250,44 @@ public sealed class GameApplication : IAsyncDisposable
             ExceptionDispatchInfo.Capture(forcedShutdownException).Throw();
     }
 
-    private Task RunOnGameThread(Action<CancellationToken> work, CancellationToken cancellationToken)
+    private Action<CancellationToken> GameSession<TScene>(Func<IServiceProvider, TScene>? sceneFactory)
+        where TScene : Scene
+        => token =>
+        {
+            Services.GetRequiredService<GameEngine>()
+                .InitializeAsync(token).GetAwaiter().GetResult();
+
+            Services.GetRequiredService<SceneManager>()
+                .LoadInitialSceneAsync(sceneFactory, token)
+                .GetAwaiter().GetResult();
+
+            _logger.LogInformation("Game initialized on thread {ThreadId}, starting event loop...",
+                Environment.CurrentManagedThreadId);
+
+            Services.GetRequiredService<GameLoop>().Run(token);
+        };
+
+    private void ThrowIfNotOnRequiredMainThread()
+    {
+        // Headless games never touch SDL, so any thread will do.
+        if (_options.Headless || !(OperatingSystem.IsMacOS() || OperatingSystem.IsIOS()))
+            return;
+
+        if (!SDL3.SDL.IsMainThread())
+            throw new InvalidOperationException(
+                "Run must be called from the main thread on macOS and iOS. " +
+                "Do not await anything before calling it.");
+    }
+
+    private (CancellationToken Token, TaskCompletionSource Completion) BeginRun(CancellationToken cancellationToken)
     {
         ObjectDisposedException.ThrowIf(_disposed == 1, this);
 
         if (Interlocked.CompareExchange(ref _running, 1, 0) != 0)
-            throw new InvalidOperationException("Game is already running on another thread.");
+            throw new InvalidOperationException("Game is already running.");
 
-        _gameThreadTcs = new TaskCompletionSource();
+        var completion = new TaskCompletionSource();
+        _gameThreadTcs = completion;
 
         var oldCts = _gameThreadCts;
         _gameThreadCts = CancellationTokenSource.CreateLinkedTokenSource(
@@ -192,65 +295,14 @@ public sealed class GameApplication : IAsyncDisposable
             _applicationLifetime.ApplicationStopping);
         oldCts?.Dispose();
 
-        var linkedToken = _gameThreadCts.Token;
+        return (_gameThreadCts.Token, completion);
+    }
 
-        var gameThread = new Thread(() =>
-        {
-            var threadId = Environment.CurrentManagedThreadId;
-            Exception? fatalException = null;
-            bool cancelled = false;
+    private Task RunOnGameThread(Action<CancellationToken> work, CancellationToken cancellationToken)
+    {
+        var (token, completion) = BeginRun(cancellationToken);
 
-            try
-            {
-                _logger.LogInformation("Starting Brine2D on dedicated game thread {ThreadId}", threadId);
-                _host.StartAsync(linkedToken).GetAwaiter().GetResult();
-                work(linkedToken);
-                _logger.LogInformation("Game loop exited normally on thread {ThreadId}", threadId);
-            }
-            catch (OperationCanceledException) when (linkedToken.IsCancellationRequested)
-            {
-                _logger.LogInformation("Game cancelled on thread {ThreadId}", threadId);
-                cancelled = true;
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, "Fatal error in game application on thread {ThreadId}", threadId);
-                fatalException = ex;
-            }
-            finally
-            {
-                // Dispose SceneManager first: tears down the active scene and disposes its
-                // DI scope (releasing scoped AssetLoader refs) while the singleton AssetCache
-                // is still alive. Without this, the host's DI container may dispose AssetCache
-                // before SceneManager during reverse-creation-order teardown.
-                try { Services.GetRequiredService<SceneManager>().DisposeAsync().AsTask().GetAwaiter().GetResult(); }
-                catch (Exception ex) { _logger.LogError(ex, "Error disposing scene manager on thread {ThreadId}", threadId); }
-
-                // Dispose audio before the renderer tears down SDL.
-                try { Services.GetRequiredService<IAudioService>().Dispose(); }
-                catch (Exception ex) { _logger.LogError(ex, "Error disposing audio service on thread {ThreadId}", threadId); }
-
-                try { Services.GetRequiredService<GameEngine>().Shutdown(); }
-                catch (Exception ex) { _logger.LogError(ex, "Error shutting down game engine on thread {ThreadId}", threadId); }
-
-                try { _host.StopAsync(CancellationToken.None).GetAwaiter().GetResult(); }
-                catch (Exception ex) { _logger.LogError(ex, "Error stopping host on thread {ThreadId}", threadId); }
-
-                // Capture the TCS before resetting _running. Once _running is 0 a concurrent
-                // RunAsync call is free to replace _gameThreadTcs. The new caller's await on
-                // RunAsync won't resume until their own game thread signals, so no work is lost —
-                // but the previous caller's Task must still be completed via the captured reference.
-                var tcs = _gameThreadTcs;
-                Volatile.Write(ref _running, 0);
-
-                if (fatalException != null)
-                    tcs.TrySetException(fatalException);
-                else if (cancelled)
-                    tcs.TrySetCanceled(linkedToken);
-                else
-                    tcs.TrySetResult();
-            }
-        })
+        var gameThread = new Thread(() => ExecuteGame(work, token, completion))
         {
             Name = "Brine2D-GameThread",
             IsBackground = false,
@@ -258,6 +310,64 @@ public sealed class GameApplication : IAsyncDisposable
         };
 
         gameThread.Start();
-        return _gameThreadTcs.Task;
+        return completion.Task;
+    }
+
+    // The whole game lifecycle, on whichever thread calls it. Reports the outcome through completion.
+    private void ExecuteGame(
+        Action<CancellationToken> work,
+        CancellationToken linkedToken,
+        TaskCompletionSource completion)
+    {
+        var threadId = Environment.CurrentManagedThreadId;
+        Exception? fatalException = null;
+        bool cancelled = false;
+
+        try
+        {
+            _logger.LogInformation("Starting Brine2D on game thread {ThreadId}", threadId);
+            _host.StartAsync(linkedToken).GetAwaiter().GetResult();
+            work(linkedToken);
+            _logger.LogInformation("Game loop exited normally on thread {ThreadId}", threadId);
+        }
+        catch (OperationCanceledException) when (linkedToken.IsCancellationRequested)
+        {
+            _logger.LogInformation("Game cancelled on thread {ThreadId}", threadId);
+            cancelled = true;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Fatal error in game application on thread {ThreadId}", threadId);
+            fatalException = ex;
+        }
+        finally
+        {
+            // Dispose SceneManager first: tears down the active scene and disposes its
+            // DI scope (releasing scoped AssetLoader refs) while the singleton AssetCache
+            // is still alive. Without this, the host's DI container may dispose AssetCache
+            // before SceneManager during reverse-creation-order teardown.
+            try { Services.GetRequiredService<SceneManager>().DisposeAsync().AsTask().GetAwaiter().GetResult(); }
+            catch (Exception ex) { _logger.LogError(ex, "Error disposing scene manager on thread {ThreadId}", threadId); }
+
+            // Dispose audio before the renderer tears down SDL.
+            try { Services.GetRequiredService<IAudioService>().Dispose(); }
+            catch (Exception ex) { _logger.LogError(ex, "Error disposing audio service on thread {ThreadId}", threadId); }
+
+            try { Services.GetRequiredService<GameEngine>().Shutdown(); }
+            catch (Exception ex) { _logger.LogError(ex, "Error shutting down game engine on thread {ThreadId}", threadId); }
+
+            try { _host.StopAsync(CancellationToken.None).GetAwaiter().GetResult(); }
+            catch (Exception ex) { _logger.LogError(ex, "Error stopping host on thread {ThreadId}", threadId); }
+
+            // Once _running is 0 another run can start, so only this run's own completion is signalled.
+            Volatile.Write(ref _running, 0);
+
+            if (fatalException != null)
+                completion.TrySetException(fatalException);
+            else if (cancelled)
+                completion.TrySetCanceled(linkedToken);
+            else
+                completion.TrySetResult();
+        }
     }
 }

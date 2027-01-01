@@ -47,7 +47,7 @@ builder.Services.AddScene<MenuScene>();
 builder.Services.AddScene<GameScene>();
 
 var game = builder.Build();
-await game.RunAsync<MenuScene>();  // Start with MenuScene
+game.Run<MenuScene>();  // Start with MenuScene
 ~~~
 
 ### Transitioning Between Scenes

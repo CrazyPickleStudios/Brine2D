@@ -36,7 +36,7 @@ public sealed class Brine2DOptions
     public int ForceShutdownGracePeriodSeconds { get; set; } = 2;
 
     /// <summary>
-    ///     Scheduling priority of the dedicated game thread.
+    ///     Scheduling priority of the game thread. With <c>Run</c> it applies to the calling thread until the game exits.
     ///     Raise to <see cref="ThreadPriority.AboveNormal"/> on CPU-bound workloads for
     ///     tighter frame-timing. Avoid <see cref="ThreadPriority.Highest"/>; it can starve
     ///     OS threads and cause system instability on some platforms.

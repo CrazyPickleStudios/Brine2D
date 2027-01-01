@@ -5,6 +5,9 @@ using Brine2D.Input;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 
+// RunAsync is obsolete but still supported, so it stays covered here.
+#pragma warning disable CS0618
+
 namespace Brine2D.Integration.Tests.Hosting;
 
 /// <summary>
@@ -134,6 +137,122 @@ public class GameApplicationSmokeTests
         await game.DisposeAsync();
 
         Assert.True(runTask.IsCompleted);
+    }
+
+    [Fact]
+    public async Task Run_RunsOnCallingThread_AndRestoresSynchronizationContext()
+    {
+        await using var game = HeadlessBuilder().Build();
+
+        var probe = new ThreadProbe();
+        var context = new SynchronizationContext();
+        var previous = SynchronizationContext.Current;
+        int callingThread;
+        SynchronizationContext? contextAfterRun;
+
+        SynchronizationContext.SetSynchronizationContext(context);
+        try
+        {
+            callingThread = Environment.CurrentManagedThreadId;
+            game.Run<ProbeScene>(sp => new ProbeScene(probe, sp.GetRequiredService<IHostApplicationLifetime>()));
+            contextAfterRun = SynchronizationContext.Current;
+        }
+        finally
+        {
+            SynchronizationContext.SetSynchronizationContext(previous);
+        }
+
+        Assert.Equal(callingThread, probe.ThreadId);
+        Assert.Null(probe.Context);
+        Assert.Same(context, contextAfterRun);
+    }
+
+    [Fact]
+    public async Task Run_CancelledExternally_ReturnsNormally()
+    {
+        await using var game = HeadlessBuilder().Build();
+
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+
+        game.Run<NeverExitScene>(cts.Token);
+    }
+
+    [Fact]
+    public async Task Run_FatalSceneException_ThrowsOnCaller()
+    {
+        await using var game = HeadlessBuilder().Build();
+
+        var ex = Assert.Throws<InvalidOperationException>(() => game.Run<FaultyScene>());
+
+        Assert.Contains("Intentional test failure", ex.Message);
+    }
+
+    [Fact]
+    public async Task Run_WhileRunning_Throws()
+    {
+        var game = HeadlessBuilder().Build();
+
+        var sceneEntered = new TaskCompletionSource();
+        var firstRun = game.RunAsync<SignalingScene>(sp => new SignalingScene(sceneEntered));
+
+        await sceneEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        Assert.Throws<InvalidOperationException>(() => game.Run<NeverExitScene>());
+
+        await game.DisposeAsync();
+
+        try { await firstRun; }
+        catch (TaskCanceledException) { }
+    }
+
+    [Fact]
+    public async Task Run_AfterDispose_ThrowsObjectDisposedException()
+    {
+        var game = HeadlessBuilder().Build();
+
+        await game.DisposeAsync();
+
+        Assert.Throws<ObjectDisposedException>(() => game.Run<NeverExitScene>());
+    }
+
+    [Fact]
+    public async Task DisposeAsync_FromAnotherThreadWhileRunIsBlocking_EndsRun()
+    {
+        var game = HeadlessBuilder().Build();
+
+        var sceneEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var runTask = Task.Run(() => game.Run<SignalingScene>(sp => new SignalingScene(sceneEntered)));
+
+        await sceneEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        await game.DisposeAsync();
+
+        await runTask.WaitAsync(TimeSpan.FromSeconds(5));
+    }
+
+    private sealed class ThreadProbe
+    {
+        public int ThreadId { get; set; }
+        public SynchronizationContext? Context { get; set; }
+    }
+
+    private sealed class ProbeScene : Scene
+    {
+        private readonly ThreadProbe _probe;
+        private readonly IHostApplicationLifetime _lifetime;
+
+        public ProbeScene(ThreadProbe probe, IHostApplicationLifetime lifetime)
+        {
+            _probe = probe;
+            _lifetime = lifetime;
+        }
+
+        protected internal override void OnEnter()
+        {
+            _probe.ThreadId = Environment.CurrentManagedThreadId;
+            _probe.Context = SynchronizationContext.Current;
+            _lifetime.StopApplication();
+        }
     }
 
     private sealed class NeverExitScene : Scene { }

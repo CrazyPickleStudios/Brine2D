@@ -15,7 +15,7 @@ builder.Configure(options =>
 builder.AddScene<GameScene>();
 
 await using var game = builder.Build();
-await game.RunAsync<GameScene>();
+game.Run<GameScene>();
 
 // Scene definition
 public class GameScene : Scene

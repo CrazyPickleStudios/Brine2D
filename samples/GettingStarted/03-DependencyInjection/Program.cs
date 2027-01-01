@@ -27,4 +27,4 @@ builder.Services.AddSingleton(new GameOptions
 builder.AddScene<GameScene>();
 
 await using var game = builder.Build();
-await game.RunAsync<GameScene>();
+game.Run<GameScene>();

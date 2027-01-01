@@ -46,4 +46,4 @@ builder.ConfigureScene(world =>
 
 // Build and run (SDL registered here automatically!)
 await using var game = builder.Build();
-await game.RunAsync<MainMenuScene>();
+game.Run<MainMenuScene>();

@@ -35,7 +35,7 @@ builder.AddScene<MainMenuScene>();
 builder.AddScene<GameScene>();
 
 await using var game = builder.Build();
-await game.RunAsync<MainMenuScene>();
+game.Run<MainMenuScene>();
 ~~~
 
 That's a complete entry point. `Build()` validates that every scene's dependencies are registered before the window opens. A missing service means a clear error message at startup, not a `NullReferenceException` mid-game.
@@ -94,7 +94,7 @@ builder.Configure(options =>
 });
 
 await using var game = builder.Build();
-await game.RunAsync<GameScene>();
+game.Run<GameScene>();
 ~~~
 
 **GameScene.cs:**
@@ -1310,8 +1310,8 @@ public async Task Player_TakingDamage_Dies_At_Zero_HP()
 
     await using var game = builder.Build();
 
-    // The game runs on its own thread, so the test thread stays free
-    var runTask = game.RunAsync<GameScene>();
+    // Run blocks, so start it on another thread to keep the test thread free (fine when headless)
+    var runTask = Task.Run(() => game.Run<GameScene>());
 
     // ... assert things ...
 

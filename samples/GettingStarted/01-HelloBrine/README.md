@@ -27,7 +27,7 @@ builder.Configure(options =>
 builder.AddScene<GameScene>();
 
 await using var game = builder.Build();
-await game.RunAsync<GameScene>();
+game.Run<GameScene>();
 ~~~
 
 ### GameScene.cs
@@ -80,7 +80,7 @@ public class GameScene : Scene
 | `WebApplication.CreateBuilder()` | `GameApplication.CreateBuilder()` |
 | `builder.Services.AddControllers()` | `builder.Services.AddBrine2D()` |
 | `app.MapControllers()` | `builder.AddScene<T>()` |
-| `app.Run()` | `await game.RunAsync<T>()` |
+| `app.Run()` | `game.Run<T>()` |
 | `ControllerBase` properties | `Scene` properties (`Renderer`, `Input`, `Audio`) |
 | `ILogger<T>` | `ILogger<T>` (same interface, same DI container) |
 
