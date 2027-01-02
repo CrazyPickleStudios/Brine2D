@@ -1509,6 +1509,18 @@ var enemies = tilemap.GetObjectsByType("Enemy");
 string dialogue = spawn?.CustomProperties.Get<string>("dialogue") ?? "";
 ~~~
 
+**Spawning entities from objects**
+
+An object whose type (class) matches a `[Spawnable]` name becomes that entity, placed and rotated as it is in Tiled. Call this when a level starts, not after loading a save, which already holds the entities.
+
+~~~csharp
+tilemap.SpawnObjects(World, (entity, obj) =>
+{
+    // Optional: use custom properties set in Tiled.
+    if (obj.CustomProperties.ContainsKey("elite")) entity.AddTag("elite");
+});
+~~~
+
 **Coordinate conversion**
 
 ~~~csharp

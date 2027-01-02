@@ -3,7 +3,7 @@ using System.Numerics;
 
 namespace Brine2D.Tilemap;
 
-public class Tilemap
+public partial class Tilemap
 {
     public int TileWidth { get; set; }
     public int TileHeight { get; set; }
