@@ -76,6 +76,7 @@ internal sealed class SerializerWriter(SourceProductionContext output)
         var write = new StringBuilder();
         var read = new StringBuilder();
         var keys = new List<string>();
+        var keyTypes = new List<string>();
 
         foreach (var member in Members(type))
         {
@@ -85,6 +86,9 @@ internal sealed class SerializerWriter(SourceProductionContext output)
             var access = $"value.{Identifier(member.Symbol.Name)}";
             var key = Literal(member.JsonName);
             keys.Add(key);
+            keyTypes.Add(member.Type.TypeKind == TypeKind.Dynamic
+                ? "typeof(object)"
+                : $"typeof({Name(member.Type.WithNullableAnnotation(NullableAnnotation.NotAnnotated))})");
 
             write.AppendLine(WriteProperty(access, key, member.Type, typeId.Value));
             read.AppendLine($"            {{ if (source.TryGetProperty({key}, out var item)) {access} = Read{typeId}(item, json); }}");
@@ -111,7 +115,7 @@ internal sealed class SerializerWriter(SourceProductionContext output)
 
             """);
 
-        _registrations.AppendLine($"            global::Brine2D.ECS.Serialization.ComponentSerializers.Register<{name}>(WriteComponent{id}, ReadComponent{id}, ApplyComponent{id}, new string[] {{ {string.Join(", ", keys)} }});");
+        _registrations.AppendLine($"            global::Brine2D.ECS.Serialization.ComponentSerializers.Register<{name}>(WriteComponent{id}, ReadComponent{id}, ApplyComponent{id}, new string[] {{ {string.Join(", ", keys)} }}, new global::System.Type[] {{ {string.Join(", ", keyTypes)} }});");
     }
 
     private static string? WhyNotSupported(INamedTypeSymbol type)

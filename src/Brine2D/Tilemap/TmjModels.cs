@@ -260,6 +260,12 @@ internal class TmjTileDefinition
     [JsonPropertyName("id")]
     public int Id { get; set; }
 
+    [JsonPropertyName("type")]
+    public string? Type { get; set; }
+
+    [JsonPropertyName("class")]
+    public string? Class { get; set; }
+
     [JsonPropertyName("properties")]
     public List<TmjProperty>? Properties { get; set; }
 

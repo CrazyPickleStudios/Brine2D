@@ -15,9 +15,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   names at run time.
 - **`Tilemap.SpawnObjects`.** Spawns an entity for each Tiled object whose type (class) is a spawnable name, at the
   object's position and rotation. Custom properties named `Component.Property`
-  set values on the entity's components.
+  set values on the entity's components. Objects also fill in an empty physics shape, sprite, or patrol path.
+- **More of Tiled.** Classes and properties set on a tile apply to its tile objects, object templates (`.tj`) are
+  followed, and `TiledTypes.Export` lists your spawnables and their properties inside Tiled.
 - **Bodies made of several shapes** (sub-shapes or chains) no longer report extra collision or trigger enters, or
   an exit while another of their shapes is still touching.
+- **`EntityReference`.** A component property that links to another entity and survives saving and loading a world.
 - **`EntitySerializer` works in trimmed and AOT games.** The save and load code for each component class is now
   generated when you build, with nothing to register, and the file format is unchanged. The build warns (`BRINE001`,
   `BRINE002`) about a property or component it cannot handle; those are still saved with reflection. Read-only

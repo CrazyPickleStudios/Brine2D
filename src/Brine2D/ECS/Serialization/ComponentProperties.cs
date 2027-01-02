@@ -17,21 +17,24 @@ internal static class ComponentProperties
     /// Sets each named property on the entity's components. Names without a dot are ignored.
     /// Anything that cannot be set is skipped with a trace warning.
     /// </summary>
-    public static void Apply(Entity entity, IReadOnlyDictionary<string, string> values)
+    /// <param name="entity">The entity whose components are set.</param>
+    /// <param name="values">Property names and their text values.</param>
+    /// <param name="find">Looks up the entity a number refers to, for entity references.</param>
+    public static void Apply(Entity entity, IReadOnlyDictionary<string, string> values, Func<int, Entity?> find)
     {
         foreach (var (key, text) in values)
         {
             var dot = key.LastIndexOf('.');
             if (dot <= 0 || dot == key.Length - 1) continue;
 
-            var problem = Set(entity, key[..dot], key[(dot + 1)..], text);
+            var problem = Set(entity, key[..dot], key[(dot + 1)..], text, find);
             if (problem is not null)
                 Trace.TraceWarning($"[Brine2D] '{key}' was not set on '{entity.Name}': {problem}");
         }
     }
 
     // Returns what went wrong, or null.
-    private static string? Set(Entity entity, string componentName, string propertyName, string text)
+    private static string? Set(Entity entity, string componentName, string propertyName, string text, Func<int, Entity?> find)
     {
         var component = entity.GetAllComponents().FirstOrDefault(c =>
             string.Equals(c.GetType().Name, componentName, StringComparison.OrdinalIgnoreCase)
@@ -42,8 +45,17 @@ internal static class ComponentProperties
         if (!ComponentSerializers.TryGet(component.GetType(), out var entry))
             return $"'{componentName}' has no generated serializer.";
 
-        var property = entry!.Properties.FirstOrDefault(p => string.Equals(p, propertyName, StringComparison.OrdinalIgnoreCase));
-        if (property is null) return $"'{componentName}' has no saved property named '{propertyName}'.";
+        var index = 0;
+        while (index < entry!.Properties.Count && !string.Equals(entry.Properties[index], propertyName, StringComparison.OrdinalIgnoreCase))
+            index++;
+
+        if (index == entry.Properties.Count) return $"'{componentName}' has no saved property named '{propertyName}'.";
+
+        var property = entry.Properties[index];
+        var type = Nullable.GetUnderlyingType(entry.PropertyTypes[index]) ?? entry.PropertyTypes[index];
+
+        if (type == typeof(EntityReference))
+            return SetReference(component, entry, property, text, find);
 
         // The current value hints at the type. A null one is left out, so every reading is tried.
         JsonElement? current = entry.Serialize(component, Json).TryGetProperty(property, out var found) ? found : null;
@@ -66,6 +78,21 @@ internal static class ComponentProperties
         }
 
         return $"'{text}' is not a valid value for it.";
+    }
+
+    // Tiled stores a link as the target object's number, or 0 for none.
+    private static string? SetReference(
+        Component component, ComponentSerializers.Entry entry, string property, string text, Func<int, Entity?> find)
+    {
+        if (!int.TryParse(text, out var number)) return $"'{text}' is not an object number.";
+
+        var target = number == 0 ? null : find(number);
+        if (number != 0 && target is null) return $"object {number} was not spawned.";
+
+        var data = new JsonObject { [property] = new JsonObject { [EntityReferenceConverter.Key] = target?.Id ?? 0 } };
+        using var document = JsonDocument.Parse(data.ToJsonString());
+        entry.Apply(component, document.RootElement, Json);
+        return null;
     }
 
     // The ways the text could be meant, most likely first.

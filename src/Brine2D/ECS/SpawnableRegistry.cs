@@ -29,6 +29,8 @@ public static class SpawnableRegistry
     /// <summary>Whether a name can be spawned.</summary>
     public static bool Contains(string name) => _spawnables.ContainsKey(name);
 
+    internal static IEnumerable<string> Names => _spawnables.Keys;
+
     internal static bool TryGet(string name, [NotNullWhen(true)] out Action<Entity, IServiceProvider>? setUp)
         => _spawnables.TryGetValue(name, out setUp);
 }

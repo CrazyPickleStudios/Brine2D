@@ -94,4 +94,21 @@ public class TilemapObject
     /// Custom properties defined on this object in Tiled.
     /// </summary>
     public Dictionary<string, string> CustomProperties { get; set; } = new();
+
+    /// <summary>
+    /// A polygon's or polyline's points as positions in the world, with the object's rotation
+    /// applied. Empty for other objects.
+    /// </summary>
+    /// <param name="offset">Where the map's top-left corner is in the world.</param>
+    public IReadOnlyList<System.Numerics.Vector2> GetWorldPoints(System.Numerics.Vector2 offset = default)
+    {
+        if (Points is null) return [];
+
+        var origin = offset + new System.Numerics.Vector2(X, Y);
+        var rotation = System.Numerics.Matrix3x2.CreateRotation(float.DegreesToRadians(Rotation));
+
+        return Points
+            .Select(p => origin + System.Numerics.Vector2.Transform(new System.Numerics.Vector2(p.X, p.Y), rotation))
+            .ToList();
+    }
 }

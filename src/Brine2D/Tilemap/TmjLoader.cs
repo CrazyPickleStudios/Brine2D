@@ -33,6 +33,7 @@ public class TmjLoader : ITilemapLoader
         _logger?.LogInformation("Loading tilemap from: {Path}", path);
 
         var json = await File.ReadAllTextAsync(path, cancellationToken);
+        json = await TmjTemplates.ExpandAsync(json, path, cancellationToken);
         var tmjMap = JsonSerializer.Deserialize(json, TmjJsonContext.Default.TmjMap);
 
         if (tmjMap == null)
@@ -54,7 +55,10 @@ public class TmjLoader : ITilemapLoader
                 $"Tilemap \"{path}\" is an infinite map. " +
                 "Only fixed-size maps are supported. In Tiled: Map > Map Properties, uncheck 'Infinite'.");
 
-        var tilemap = new Tilemap(tmjMap.TileWidth, tmjMap.TileHeight, tmjMap.Width, tmjMap.Height);
+        var tilemap = new Tilemap(tmjMap.TileWidth, tmjMap.TileHeight, tmjMap.Width, tmjMap.Height)
+        {
+            AssetRoot = _assetOptions?.EffectiveBasePath ?? AppContext.BaseDirectory
+        };
 
         if (tmjMap.Properties != null)
         {
@@ -180,7 +184,10 @@ public class TmjLoader : ITilemapLoader
         foreach (var tmjTile in tmjTileset.Tiles)
         {
             var tileId = tmjTile.Id + tmjTileset.FirstGid;
-            var props = new TileProperties(tileId);
+            var props = new TileProperties(tileId)
+            {
+                Type = !string.IsNullOrEmpty(tmjTile.Type) ? tmjTile.Type : (tmjTile.Class ?? string.Empty)
+            };
 
             if (tmjTile.Properties != null)
             {
@@ -284,6 +291,9 @@ public class TmjLoader : ITilemapLoader
                     obj.CustomProperties[prop.Name] = ReadString(prop);
             }
 
+            if (cleanGid is { } tile)
+                InheritFromTile(obj, tilemap, tile);
+
             objects.Add(obj);
         }
 
@@ -305,6 +315,19 @@ public class TmjLoader : ITilemapLoader
             foreach (var prop in tmjLayer.Properties)
                 layerProps[prop.Name] = ReadString(prop);
         }
+    }
+
+    // A tile object takes the class and properties set on its tile, unless it sets its own.
+    private static void InheritFromTile(TilemapObject obj, Tilemap tilemap, int gid)
+    {
+        if (tilemap.ResolveTileset(gid)?.TileProperties.TryGetValue(gid, out var tile) != true || tile is null)
+            return;
+
+        if (string.IsNullOrEmpty(obj.Type))
+            obj.Type = tile.Type;
+
+        foreach (var (name, value) in tile.CustomProperties)
+            obj.CustomProperties.TryAdd(name, value);
     }
 
     private static TilemapImageLayer LoadImageLayer(TmjLayer tmjLayer, byte zOrder, GroupState groupState, string mapDirectory)

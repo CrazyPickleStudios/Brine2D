@@ -4,6 +4,9 @@ public class TileProperties
 {
     public int TileId { get; set; }
 
+    /// <summary>The tile's type (called "class" in newer versions of Tiled), which tile objects inherit.</summary>
+    public string Type { get; set; } = string.Empty;
+
     /// <summary>
     /// Set this to true in Tiled via a boolean custom property named <c>solid</c> or <c>isSolid</c>.
     /// Used by <see cref="Tilemap.GenerateCollisionRects"/> and <see cref="Tilemap.MergeCollisionRects"/>.

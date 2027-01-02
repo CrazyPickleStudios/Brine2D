@@ -1523,6 +1523,34 @@ tilemap.SpawnObjects(World, (entity, obj) =>
 
 To set a component value from Tiled, add a custom property named `Component.Property`, such as `EnemyComponent.Speed`. It applies to components the spawnable added. Numbers, booleans, strings, enums (by name) and colors work as typed in Tiled. For a `Vector2` or your own class, use a class property with matching member names (`x` and `y`). A name or value that does not fit is skipped with a trace warning.
 
+The spawnable decides what an entity is made of, and the object fills in what it left empty:
+
+| The spawnable adds | The object provides |
+|---|---|
+| `PhysicsBodyComponent` with no shape | A rectangle, ellipse, or polygon |
+| `SpriteComponent` with no texture | A tile object's image, size, and flipping |
+| `AIControllerComponent` with no patrol points | A polyline |
+
+Classes and properties set on a tile apply to every tile object placed with it, and object templates work when saved as `.tj`.
+
+To link one entity to another, such as a switch to its door, give a component an `EntityReference` property and set it in Tiled with an "object" property. References also survive saving and loading a world, with or without Tiled.
+
+~~~csharp
+public class Switch : Component
+{
+    public EntityReference Door { get; set; }
+}
+
+// Later, in a system or behavior:
+Entity? door = switchComponent.Door.Find(World);
+~~~
+
+To pick your spawnables and their properties from lists in Tiled, export them once from a debug command, then import the file in Tiled under View > Custom Types Editor:
+
+~~~csharp
+TiledTypes.Export(World, "tiled-types.json");
+~~~
+
 **Coordinate conversion**
 
 ~~~csharp

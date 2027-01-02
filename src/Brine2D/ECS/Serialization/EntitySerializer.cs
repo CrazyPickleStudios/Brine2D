@@ -299,8 +299,27 @@ public class EntitySerializer
                 Track(child);
         }
 
-        foreach (var entitySnapshot in snapshot.Entities)
-            Restore(entitySnapshot);
+        // Saved references hold old ids. Keep them empty until every entity exists.
+        var restoredById = new Dictionary<long, Entity>();
+        EntityReferenceConverter.Restored = restoredById;
+        try
+        {
+            foreach (var entitySnapshot in snapshot.Entities)
+                Restore(entitySnapshot);
+
+            foreach (var (id, entity) in idMap)
+                restoredById[id] = entity;
+
+            foreach (var entitySnapshot in snapshot.Entities)
+            {
+                if (idMap.TryGetValue(entitySnapshot.Id, out var entity))
+                    ApplyReferences(entity, entitySnapshot);
+            }
+        }
+        finally
+        {
+            EntityReferenceConverter.Restored = null;
+        }
 
         // Children a spawnable made that the save does not have were removed during play.
         foreach (var child in spawnedChildren.Values.SelectMany(c => c))
@@ -393,6 +412,29 @@ public class EntitySerializer
         }
 
         entity.IsActive = snapshot.IsActive;
+    }
+
+    // Reads again the components that refer to other entities, now that all of them exist.
+    private void ApplyReferences(Entity entity, EntitySnapshot snapshot)
+    {
+        foreach (var component in entity.GetAllComponents())
+        {
+            var type = component.GetType();
+
+            if (snapshot.Components.TryGetValue(type.FullName ?? type.Name, out var data)
+                && data.GetRawText().Contains($"\"{EntityReferenceConverter.Key}\"", StringComparison.Ordinal)
+                && ComponentSerializers.TryGet(type, out var generated))
+            {
+                try
+                {
+                    generated!.Apply(component, data, _json);
+                }
+                catch (Exception ex)
+                {
+                    _logger?.LogWarning(ex, "Failed to restore references in {Type} on entity {Entity}", type.Name, entity.Name);
+                }
+            }
+        }
     }
 
     private void TryRestoreComponent(Entity entity, string typeName, JsonElement data)
