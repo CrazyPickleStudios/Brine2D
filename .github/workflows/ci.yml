@@ -29,7 +29,7 @@ jobs:
       run: dotnet build --no-restore --configuration Release
 
     - name: Test
-      run: dotnet test --no-build --configuration Release --verbosity normal --collect:"XPlat Code Coverage"
+      run: dotnet test --no-build --configuration Release --verbosity normal --logger GitHubActions --collect:"XPlat Code Coverage"
       env:
         DOTNET_DefaultStackSize: "16777216"
 
