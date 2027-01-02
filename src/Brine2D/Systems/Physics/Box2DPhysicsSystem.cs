@@ -46,6 +46,9 @@ public sealed unsafe class Box2DPhysicsSystem : FixedUpdateSystemBase, IDisposab
     private readonly Dictionary<nint, float> _prevKinematicRotations = new();
     private readonly HashSet<(nint, nint)> _newContactPairsThisStep = new();
     private readonly HashSet<(nint, nint)> _newSensorPairsThisStep = new();
+    // Which shapes are touching, for bodies made of several. Events are per body, Box2D reports per shape.
+    private readonly Dictionary<(nint, nint), List<(B2.ShapeId A, B2.ShapeId B)>> _touchingContactShapes = new();
+    private readonly Dictionary<(nint, nint), List<(B2.ShapeId A, B2.ShapeId B)>> _touchingSensorShapes = new();
     private readonly List<PhysicsBodyComponent> _teardownBuffer = [];
     private readonly List<PhysicsBodyComponent> _stayContactBuffer = [];
     private readonly List<PhysicsBodyComponent> _staySensorBuffer = [];
@@ -1468,6 +1471,49 @@ public sealed unsafe class Box2DPhysicsSystem : FixedUpdateSystemBase, IDisposab
         return set;
     }
 
+    private static bool HasSeveralShapes(PhysicsBodyComponent body)
+        => body.SubShapes.Count > 0 || body.Shape is ChainShape;
+
+    // False when the two bodies were already touching through another shape.
+    private static bool StartsTouching(
+        Dictionary<(nint, nint), List<(B2.ShapeId A, B2.ShapeId B)>> touching, (nint, nint) key,
+        PhysicsBodyComponent a, PhysicsBodyComponent b, bool alreadyTouching, B2.ShapeId shapeA, B2.ShapeId shapeB)
+    {
+        if (!HasSeveralShapes(a) && !HasSeveralShapes(b)) return true;
+
+        if (!touching.TryGetValue(key, out var shapes))
+            touching[key] = shapes = [];
+        else if (!alreadyTouching)
+            shapes.Clear(); // Left over from bodies that were destroyed or rebuilt.
+
+        shapes.Add((shapeA, shapeB));
+        return !alreadyTouching;
+    }
+
+    // False while the two bodies still touch through another shape.
+    private static bool StopsTouching(
+        Dictionary<(nint, nint), List<(B2.ShapeId A, B2.ShapeId B)>> touching, (nint, nint) key,
+        B2.ShapeId shapeA, B2.ShapeId shapeB)
+    {
+        if (!touching.TryGetValue(key, out var shapes)) return true;
+
+        for (var i = shapes.Count - 1; i >= 0; i--)
+        {
+            var (a, b) = shapes[i];
+            var ended = (Same(a, shapeA) && Same(b, shapeB)) || (Same(a, shapeB) && Same(b, shapeA));
+
+            if (ended || !B2.ShapeIsValid(a) || !B2.ShapeIsValid(b))
+                shapes.RemoveAt(i);
+        }
+
+        if (shapes.Count > 0) return false;
+
+        touching.Remove(key);
+        return true;
+
+        static bool Same(B2.ShapeId x, B2.ShapeId y) => x.index1 == y.index1 && x.generation == y.generation;
+    }
+
     private void DispatchContactEvents()
     {
         var events = _physicsWorld.GetContactEvents();
@@ -1479,6 +1525,8 @@ public sealed unsafe class Box2DPhysicsSystem : FixedUpdateSystemBase, IDisposab
                 continue;
 
             var key = MakePairKey(a.BodyId.index1, b.BodyId.index1);
+            if (!StartsTouching(_touchingContactShapes, key, a, b, a.ActiveContactPairs.Contains(b), e.shapeIdA, e.shapeIdB))
+                continue;
             if (!_newContactPairsThisStep.Add(key))
                 continue;
 
@@ -1507,6 +1555,9 @@ public sealed unsafe class Box2DPhysicsSystem : FixedUpdateSystemBase, IDisposab
                 continue;
 
             var key = MakePairKey(a.BodyId.index1, b.BodyId.index1);
+            if (!StopsTouching(_touchingContactShapes, key, e.shapeIdA, e.shapeIdB))
+                continue;
+
             _lastKnownContacts.Remove(key);
             if (_contactKeysByBody.TryGetValue(a.BodyId.index1, out var setA))
             {
@@ -1551,6 +1602,8 @@ public sealed unsafe class Box2DPhysicsSystem : FixedUpdateSystemBase, IDisposab
                 continue;
 
             var key = MakePairKey(sensor.BodyId.index1, visitor.BodyId.index1);
+            if (!StartsTouching(_touchingSensorShapes, key, sensor, visitor, sensor.ActiveSensorPairs.Contains(visitor), e.sensorShapeId, e.visitorShapeId))
+                continue;
             if (!_newSensorPairsThisStep.Add(key))
                 continue;
 
@@ -1569,6 +1622,9 @@ public sealed unsafe class Box2DPhysicsSystem : FixedUpdateSystemBase, IDisposab
                 continue;
 
             if (!sensor.ActiveSensorPairs.Contains(visitor))
+                continue;
+
+            if (!StopsTouching(_touchingSensorShapes, MakePairKey(sensor.BodyId.index1, visitor.BodyId.index1), e.sensorShapeId, e.visitorShapeId))
                 continue;
 
             sensor.NotifyTriggerExit(visitor);
