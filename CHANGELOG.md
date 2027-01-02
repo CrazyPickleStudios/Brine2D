@@ -14,7 +14,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   values, which brings back textures, behaviors and anything else a save cannot hold. `SpawnableRegistry.Add` adds
   names at run time.
 - **`Tilemap.SpawnObjects`.** Spawns an entity for each Tiled object whose type (class) is a spawnable name, at the
-  object's position and rotation.
+  object's position and rotation. Custom properties named `Component.Property`
+  set values on the entity's components.
 - **`EntitySerializer` works in trimmed and AOT games.** The save and load code for each component class is now
   generated when you build, with nothing to register, and the file format is unchanged. The build warns (`BRINE001`,
   `BRINE002`) about a property or component it cannot handle; those are still saved with reflection. Read-only

@@ -1516,10 +1516,12 @@ An object whose type (class) matches a `[Spawnable]` name becomes that entity, p
 ~~~csharp
 tilemap.SpawnObjects(World, (entity, obj) =>
 {
-    // Optional: use custom properties set in Tiled.
+    // Optional: anything the properties below do not cover.
     if (obj.CustomProperties.ContainsKey("elite")) entity.AddTag("elite");
 });
 ~~~
+
+To set a component value from Tiled, add a custom property named `Component.Property`, such as `EnemyComponent.Speed`. It applies to components the spawnable added. Numbers, booleans, strings, enums (by name) and colors work as typed in Tiled. For a `Vector2` or your own class, use a class property with matching member names (`x` and `y`). A name or value that does not fit is skipped with a trace warning.
 
 **Coordinate conversion**
 

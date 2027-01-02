@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Numerics;
 using Brine2D.ECS;
+using Brine2D.ECS.Serialization;
 using Brine2D.ECS.Components;
 
 namespace Brine2D.Tilemap;
@@ -18,13 +19,19 @@ public partial class Tilemap
     /// <see cref="TransformComponent"/> is added if the spawnable did not add one.
     /// </para>
     /// <para>
+    /// A custom property named <c>Component.Property</c>, such as <c>EnemyComponent.Speed</c>, sets
+    /// that property on a component the entity has. Names ignore case. One that cannot be set is
+    /// skipped with a trace warning.
+    /// </para>
+    /// <para>
     /// Call this when starting a level, not after loading a saved game: the save already holds the
     /// spawned entities.
     /// </para>
     /// </remarks>
     /// <param name="world">The world to spawn into.</param>
     /// <param name="configure">
-    /// Called for each entity with its object, to apply custom properties or the object's size.
+    /// Called for each entity with its object after its properties are set, for anything else such as
+    /// the object's size.
     /// </param>
     /// <param name="layer">The object layer to spawn from, or null for all of them.</param>
     /// <param name="offset">Where the map's top-left corner is in the world.</param>
@@ -60,6 +67,7 @@ public partial class Tilemap
                 transform.Position = offset + PositionOf(obj);
                 transform.Rotation = float.DegreesToRadians(obj.Rotation);
 
+                ComponentProperties.Apply(entity, obj.CustomProperties);
                 configure?.Invoke(entity, obj);
             }));
         }
