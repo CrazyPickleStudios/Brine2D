@@ -50,6 +50,7 @@ namespace Brine2D.ECS.Serialization;
 /// </code>
 /// </para>
 /// </remarks>
+[Obsolete("Use EntitySerializer, which needs no registration. ComponentTypeRegistry will be removed in 3.0.")]
 public sealed class ComponentTypeRegistry
 {
     private sealed class Registration
@@ -179,36 +180,21 @@ public sealed class ComponentTypeRegistry
     /// <returns>The number of engine component types registered.</returns>
     public int RegisterBrineComponents()
     {
-        var context = BrineComponentContext.Default;
+        var json = new ComponentJson(EntitySerializer.CreateDefaultOptions(), []);
+        var count = 0;
 
-        Register(context.AnimatorComponent);
-        Register(context.BuoyancyZoneComponent);
-        Register(context.DistanceJointComponent);
-        Register(context.MotorJointComponent);
-        Register(context.MouseJointComponent);
-        Register(context.PrismaticJointComponent);
-        Register(context.RevoluteJointComponent);
-        Register(context.WeldJointComponent);
-        Register(context.WheelJointComponent);
-        Register(context.KinematicCharacterBody);
-        Register(context.PhysicsBodyComponent);
-        Register(context.TransformComponent);
-        Register(context.AIControllerComponent);
-        Register(context.AudioListenerComponent);
-        Register(context.MusicSourceComponent);
-        Register(context.SoundEffectSourceComponent);
-        Register(context.PlayerControllerComponent);
-        Register(context.LifetimeComponent);
-        Register(context.CameraFollowComponent);
-        Register(context.CircleShapeComponent);
-        Register(context.LineShapeComponent);
-        Register(context.ParticleEmitterComponent);
-        Register(context.RectangleShapeComponent);
-        Register(context.SpriteComponent);
-        Register(context.PositionTweenComponent);
-        Register(context.TilemapComponent);
+        foreach (var generated in ComponentSerializers.In(typeof(Component).Assembly))
+        {
+            _byFullName[generated.Name] = new Registration
+            {
+                Deserialize = element => generated.Deserialize(element, json),
+                Serialize = component => generated.Serialize(component, json),
+                Attach = generated.Attach
+            };
+            count++;
+        }
 
-        return 26;
+        return count;
     }
 
     /// <summary>Returns whether a component type has been registered under its full type name.</summary>

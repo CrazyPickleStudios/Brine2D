@@ -61,6 +61,12 @@
 		<PackageReference Include="ZstdSharp.Port" Version="0.9.1" />
 	</ItemGroup>
 
+	<!-- Generates component serializers. Used here, and shipped in the package so games get it too. -->
+	<ItemGroup>
+		<ProjectReference Include="..\Brine2D.Generators\Brine2D.Generators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" PrivateAssets="all" />
+		<None Include="..\Brine2D.Generators\bin\$(Configuration)\netstandard2.0\Brine2D.Generators.dll" Pack="true" PackagePath="analyzers/dotnet/cs" Visible="false" />
+	</ItemGroup>
+
 	<ItemGroup>
 		<None Include="..\..\README.md" Pack="true" PackagePath="\" />
 	</ItemGroup>

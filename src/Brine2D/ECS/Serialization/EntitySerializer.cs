@@ -2,6 +2,8 @@ using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using System.Numerics;
 using System.Reflection;
+using System.Runtime.CompilerServices;
+using System.Text.Json.Serialization.Metadata;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.Extensions.Logging;
@@ -9,9 +11,8 @@ using Microsoft.Extensions.Logging;
 namespace Brine2D.ECS.Serialization;
 
 /// <summary>
-/// Serializes and deserializes entities to/from JSON.
-/// Uses System.Text.Json with support for custom converters.
-/// Works automatically with ANY component type — no registration needed.
+/// Serializes and deserializes entities to/from JSON. The save and load code for each component
+/// class is generated when you build, so no registration is needed.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -27,20 +28,17 @@ namespace Brine2D.ECS.Serialization;
 /// after calling <see cref="RestoreWorldFromSnapshot"/>.
 /// </para>
 /// <para>
-/// <b>NativeAOT / trimming.</b> This class uses runtime reflection and dynamic JSON
-/// serialization to handle arbitrary component types. It is not compatible with
-/// NativeAOT or IL trimming. Use <see cref="AotEntitySerializer"/> with an explicit
-/// <see cref="ComponentTypeRegistry"/> when publishing with trimming or NativeAOT enabled.
+/// <b>NativeAOT / trimming.</b> Generated components work in trimmed and AOT games. The build warns
+/// about any component or property the generator cannot handle; those are saved with reflection,
+/// which such games do not have.
 /// </para>
 /// </remarks>
-[RequiresDynamicCode("EntitySerializer uses runtime reflection and dynamic JSON serialization. Not compatible with NativeAOT.")]
-[RequiresUnreferencedCode("EntitySerializer discovers component types at runtime via AppDomain assembly scanning. Not compatible with IL trimming.")]
 public class EntitySerializer
 {
     // Locates the open-generic AddComponent<T>(T component) overload — the one that takes
     // a single parameter of the generic type T (not Action<T> and not parameterless).
     // Internal so ComponentTypeRegistry can reuse it for RegisterAllComponents / RegisterByType.
-    internal static readonly MethodInfo AddComponentMethod =
+    internal static MethodInfo AddComponentMethod => _addComponentMethod ??=
         typeof(Entity)
             .GetMethods(BindingFlags.Public | BindingFlags.Instance)
             .First(m =>
@@ -50,33 +48,43 @@ public class EntitySerializer
                 m.GetParameters() is { Length: 1 } p &&
                 p[0].ParameterType == m.GetGenericArguments()[0]);
 
+    private static MethodInfo? _addComponentMethod;
+
     private readonly ILogger<EntitySerializer>? _logger;
+    private readonly List<JsonConverter> _userConverters = new();
+    private readonly ComponentJson _json;
     private readonly JsonSerializerOptions _options;
 
     /// <summary>
     /// Creates the default <see cref="JsonSerializerOptions"/> used by both
     /// <see cref="EntitySerializer"/> and <see cref="ComponentTypeRegistry"/>.
     /// </summary>
-    internal static JsonSerializerOptions CreateDefaultOptions() => new()
+    internal static JsonSerializerOptions CreateDefaultOptions()
     {
-        WriteIndented = true,
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
-        Converters =
+        var options = new JsonSerializerOptions
         {
-            new JsonStringEnumConverter(),
-            new Vector2Converter()
-        },
-        ReferenceHandler = ReferenceHandler.IgnoreCycles,
-        IncludeFields = false,
-        // Joint break forces and wall angle limits default to infinity.
-        NumberHandling = JsonNumberHandling.AllowNamedFloatingPointLiterals
-    };
+            WriteIndented = true,
+            PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+            DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+            Converters = { new Vector2Converter() },
+            ReferenceHandler = ReferenceHandler.IgnoreCycles,
+            IncludeFields = false,
+            // Joint break forces and wall angle limits default to infinity.
+            NumberHandling = JsonNumberHandling.AllowNamedFloatingPointLiterals
+        };
+
+        // Only the reflection fallback needs this, and it builds types at run time.
+        if (RuntimeFeature.IsDynamicCodeSupported)
+            options.Converters.Insert(0, new JsonStringEnumConverter());
+
+        return options;
+    }
 
     public EntitySerializer(ILogger<EntitySerializer>? logger = null)
     {
         _logger = logger;
         _options = CreateDefaultOptions();
+        _json = new ComponentJson(_options, _userConverters);
     }
 
     /// <summary>
@@ -91,6 +99,7 @@ public class EntitySerializer
     public void RegisterConverter(JsonConverter converter)
     {
         _options.Converters.Add(converter);
+        _userConverters.Add(converter);
         _logger?.LogDebug("Registered custom converter: {ConverterType}", converter.GetType().Name);
     }
 
@@ -152,8 +161,13 @@ public class EntitySerializer
 
             try
             {
-                var jsonElement = JsonSerializer.SerializeToElement(component, componentType, _options);
-                snapshot.Components[componentType.FullName ?? componentType.Name] = jsonElement;
+                if (ComponentSerializers.TryGet(componentType, out var generated))
+                    snapshot.Components[generated!.Name] = generated.Serialize(component, _json);
+                else if (JsonSerializer.IsReflectionEnabledByDefault)
+                    snapshot.Components[componentType.FullName ?? componentType.Name] = SerializeWithReflection(component);
+                else
+                    _logger?.LogWarning("Component {Type} on entity {Entity} has no generated serializer and was not saved.",
+                        componentType.Name, entity.Name);
             }
             catch (Exception ex)
             {
@@ -187,7 +201,7 @@ public class EntitySerializer
     public async Task SaveWorldAsync(IEntityWorld world, string path, CancellationToken cancellationToken = default)
     {
         var snapshot = CreateWorldSnapshot(world);
-        var json = JsonSerializer.Serialize(snapshot, _options);
+        var json = JsonSerializer.Serialize(snapshot, Brine2DSnapshotContext.Default.WorldSnapshot);
 
         var directory = Path.GetDirectoryName(path);
         if (!string.IsNullOrEmpty(directory))
@@ -208,7 +222,7 @@ public class EntitySerializer
             throw new FileNotFoundException($"Save file not found: {path}");
 
         var json = await File.ReadAllTextAsync(path, cancellationToken);
-        var snapshot = JsonSerializer.Deserialize<WorldSnapshot>(json, _options);
+        var snapshot = JsonSerializer.Deserialize(json, Brine2DSnapshotContext.Default.WorldSnapshot);
 
         if (snapshot == null)
             throw new InvalidOperationException("Failed to deserialize world snapshot");
@@ -301,6 +315,29 @@ public class EntitySerializer
     /// </summary>
     private void RestoreComponent(Entity entity, string componentTypeName, JsonElement componentData)
     {
+        if (ComponentSerializers.TryGet(componentTypeName, out var generated))
+            generated!.Restore(entity, componentData, _json);
+        else if (JsonSerializer.IsReflectionEnabledByDefault)
+            RestoreWithReflection(entity, componentTypeName, componentData);
+        else
+            _logger?.LogWarning("Component type '{TypeName}' has no generated serializer and was skipped.", componentTypeName);
+    }
+
+    // The two methods below cover components the generator could not handle, where .NET still allows it.
+    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Only called when JsonSerializer.IsReflectionEnabledByDefault.")]
+    [UnconditionalSuppressMessage("AOT", "IL3050", Justification = "Only called when JsonSerializer.IsReflectionEnabledByDefault.")]
+    private JsonElement SerializeWithReflection(Component component)
+    {
+        _options.TypeInfoResolver ??= new DefaultJsonTypeInfoResolver();
+        return JsonSerializer.SerializeToElement(component, component.GetType(), _options);
+    }
+
+    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Only called when JsonSerializer.IsReflectionEnabledByDefault.")]
+    [UnconditionalSuppressMessage("Trimming", "IL2060", Justification = "Only called when JsonSerializer.IsReflectionEnabledByDefault.")]
+    [UnconditionalSuppressMessage("AOT", "IL3050", Justification = "Only called when JsonSerializer.IsReflectionEnabledByDefault.")]
+    private void RestoreWithReflection(Entity entity, string componentTypeName, JsonElement componentData)
+    {
+        _options.TypeInfoResolver ??= new DefaultJsonTypeInfoResolver();
         var componentType = FindComponentType(componentTypeName);
         if (componentType == null)
         {
@@ -324,6 +361,9 @@ public class EntitySerializer
     /// Finds a component type by its full name or simple name.
     /// Searches all loaded assemblies.
     /// </summary>
+    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Only called when JsonSerializer.IsReflectionEnabledByDefault.")]
+    [UnconditionalSuppressMessage("Trimming", "IL2057", Justification = "Only called when JsonSerializer.IsReflectionEnabledByDefault.")]
+    [UnconditionalSuppressMessage("Trimming", "IL2096", Justification = "Only called when JsonSerializer.IsReflectionEnabledByDefault.")]
     private Type? FindComponentType(string typeName)
     {
         // Try exact match first

@@ -1,3 +1,4 @@
+#pragma warning disable CS0618 // AotEntitySerializer is supported until 3.0.
 using System.Numerics;
 using System.Text.Json;
 using Brine2D.ECS;
@@ -32,33 +33,6 @@ public class BrineComponentRegistrationTests : TestBase
     public void RegisterBrineComponents_RegistersEveryEngineComponent(Type type)
     {
         Assert.True(BuiltIns().IsRegistered(type.FullName!));
-    }
-
-    // The generated metadata must read and write exactly what reflection does, or save files change.
-    [Theory]
-    [MemberData(nameof(EngineComponents))]
-    public void GeneratedJson_MatchesReflectionJson(Type type)
-    {
-        var options = EntitySerializer.CreateDefaultOptions();
-        var generated = BrineComponentContext.Default.GetTypeInfo(type);
-        Assert.NotNull(generated);
-
-        var ctor = type.GetConstructors().OrderBy(c => c.GetParameters().Length).First();
-        var component = ctor.Invoke(new object?[ctor.GetParameters().Length]);
-
-        var expected = JsonSerializer.Serialize(component, type, options);
-        Assert.Equal(expected, JsonSerializer.Serialize(component, generated));
-
-        var fromReflection = JsonSerializer.Deserialize(expected, type, options);
-        var fromGenerated = JsonSerializer.Deserialize(expected, generated);
-        Assert.Equal(
-            JsonSerializer.Serialize(fromReflection, type, options),
-            JsonSerializer.Serialize(fromGenerated, type, options));
-
-        // Properties missing from a file must keep the same defaults.
-        Assert.Equal(
-            JsonSerializer.Serialize(JsonSerializer.Deserialize("{}", type, options), type, options),
-            JsonSerializer.Serialize(JsonSerializer.Deserialize("{}", generated), type, options));
     }
 
     [Fact]

@@ -232,6 +232,7 @@ public sealed class SubEmitterConfig
     /// are summed into <c>BaseVelocity</c>, making them subject to subsequent damping and
     /// speed-over-lifetime scaling.
     /// </summary>
+    [JsonConverter(typeof(ParticleForceListJsonConverter))]
     public List<IParticleForce>? Forces { get; set; }
 
     /// <summary>

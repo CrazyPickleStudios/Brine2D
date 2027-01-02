@@ -9,15 +9,16 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **`EntitySerializer` works in trimmed and AOT games.** The save and load code for each component class is now
+  generated when you build, with nothing to register, and the file format is unchanged. The build warns (`BRINE001`,
+  `BRINE002`) about a property or component it cannot handle; those are still saved with reflection. Read-only
+  component properties are no longer written, as they were never read back.
 - **`ParticleForceRegistry`.** Register your own `IParticleForce` types so entity snapshots save them.
 - **Trimming and ahead-of-time compilation support.** The engine is now marked `IsAotCompatible`. Trimmed and AOT games
   need to do two things: give `SaveOptions.SerializerOptions` a source-generated `JsonSerializerContext` covering every
   saved type, and register scenes with `AddScene<T>()`, `Add<T>()` or `Add(Type)` rather than `SceneBuilder.AddRange`, which warns
   when trimming. A generic method of your own that forwards a type to `LoadScene<T>`, `AddSystem<T>` or
   `AddBehavior<T>` may get a trim warning until its type parameter has the same `DynamicallyAccessedMembers` annotation.
-  `EntitySerializer` still requires reflection.
-- **`ComponentTypeRegistry.RegisterBrineComponents` works in trimmed and AOT games.** It now uses source-generated JSON
-  instead of scanning the engine assembly.
 - **`SceneBuilder.Add(Type)`.** Registers one scene by runtime type, with the same startup validation as `Add<T>()`.
 - **`GameApplication.Run<TScene>()`.** A blocking counterpart to `RunAsync<TScene>()` that runs the game on the calling
   thread instead of a new one, with the same scene factory overload. Call it from the main thread, without awaiting
@@ -27,7 +28,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Fixed
 
 - **Particle emitters with forces, atlas regions or sub-emitter textures could not be restored from a snapshot.**
-  Built-in forces are now saved. Textures and atlas regions are left out; set them again after loading.
+  Built-in forces are now saved, on emitters and sub-emitters. Textures and atlas regions are left out; set them again after loading.
 - **An animator showing a frame with a texture or `UserData` could be left out of a snapshot,** and made
   `AotEntitySerializer` fail the whole save. `AotEntitySerializer` now logs and skips a component it cannot write.
 - **Physics bodies with a shape could not be restored from a snapshot.** `EntitySerializer` dropped the body and
@@ -50,6 +51,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Deprecated
 
+- **`AotEntitySerializer` and `ComponentTypeRegistry`.** Use `EntitySerializer`, which now works in trimmed and AOT
+  games, needs no registration and reads the same files. Both will be removed in 3.0.
 - **`SceneBuilder.AddRange`.** Chain `Add<T>()`, or call `Add(Type)` for each type. It will be removed in 3.0.
 - **`GameApplication.RunAsync<TScene>()`.** It still works the same way, but using it now produces a compiler
   warning (CS0618). In most programs `await game.RunAsync<TScene>();` becomes `game.Run<TScene>();`. If your code

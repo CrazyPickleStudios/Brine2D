@@ -11,6 +11,7 @@
   </Folder>
   <Folder Name="/src/">
     <Project Path="src/Brine2D.Build/Brine2D.Build.csproj" />
+    <Project Path="src/Brine2D.Generators/Brine2D.Generators.csproj" />
     <Project Path="src/Brine2D/Brine2D.csproj" Id="8a64aaee-6811-482a-959a-6631e33cf011" />
   </Folder>
   <Folder Name="/tests/">

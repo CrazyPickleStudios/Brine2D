@@ -1,3 +1,4 @@
+#pragma warning disable CS0618 // AotEntitySerializer is supported until 3.0.
 using System.Numerics;
 using Brine2D.Core;
 using Brine2D.ECS;

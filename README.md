@@ -503,7 +503,7 @@ public override void Update(IEntityWorld world, GameTime gameTime)
 
 Brine2D ships two serializers. Both produce the same JSON format and support the same round-trip API. Choose based on your publish requirements.
 
-**`EntitySerializer` — zero setup, reflection-based (default choice)**
+**`EntitySerializer` — zero setup, no registration (default choice)**
 
 ~~~csharp
 // Inject via constructor (or new up directly)
@@ -520,24 +520,9 @@ WorldSnapshot snapshot = _serializer.CreateWorldSnapshot(world);
 _serializer.RestoreWorldFromSnapshot(world, snapshot);
 ~~~
 
-`EntitySerializer` discovers and serializes all public component properties automatically. No registration required.
+The save and load code for each component class is generated when you build, so there is nothing to register, including in trimmed and NativeAOT games. The build warns (`BRINE001`, `BRINE002`) about a property or component it cannot handle. Those are saved with reflection, which trimmed and NativeAOT games do not have.
 
-**`AotEntitySerializer` — explicit registration, AOT-friendly**
-
-~~~csharp
-// One-time setup (e.g., in Program.cs or a factory)
-var registry = new ComponentTypeRegistry();
-registry.RegisterBrineComponents();                   // all built-in engine components
-registry.RegisterAllComponents(GetType().Assembly);   // all your game components
-
-var serializer = new AotEntitySerializer(registry);
-
-// API is identical to EntitySerializer
-await serializer.SaveWorldAsync(world, "save.json");
-await serializer.LoadAndRestoreWorldAsync(world, "save.json");
-~~~
-
-`RegisterAllComponents` scans an assembly for every concrete `Component` subclass and registers it in one call. `RegisterBrineComponents` also works in trimmed and NativeAOT builds. `RegisterAllComponents` does not: register each of your own component types with `Register<T>(JsonTypeInfo<T>)` and a source-generated `JsonSerializerContext` instead.
+`AotEntitySerializer` and `ComponentTypeRegistry` are obsolete and will be removed in 3.0. `EntitySerializer` reads the files they wrote.
 
 **What is and isn't serialized:**
 
@@ -1545,8 +1530,7 @@ public class Drift : Behavior
 - `AssetManifest`: typed asset declarations with parallel preloading and progress
 - Startup-time dependency validation for registered scenes
 - Fallback scenes for graceful error recovery on load failures
-- `EntitySerializer`: reflection-based world/entity snapshot persistence, zero setup
-- `AotEntitySerializer` + `ComponentTypeRegistry`: AOT/trimming-friendly persistence with opt-in source-generated component registration
+- `EntitySerializer`: world/entity snapshot persistence with generated save code, zero setup, trim and AOT friendly
 - `Brine2D.Build`: optional NuGet package, not needed by any sample, that generates compile-time asset path constants (images, audio, fonts, Tiled maps, shaders) from your asset folders so a mistyped path fails the build; the constants also work as texture-atlas region keys
 
 ---
@@ -1645,7 +1629,7 @@ SDL3 provides the cross-platform layer. macOS and Linux build and test clean in 
 - Tilemap support
 - Headless mode
 - Startup dependency validation
-- Entity/world persistence (`EntitySerializer`, `AotEntitySerializer`)
+- Entity/world persistence (`EntitySerializer`)
 - `Brine2D.Build` MSBuild tooling package (auto-generated asset constants)
 - Cross-platform CI (Windows, macOS, Linux)
 

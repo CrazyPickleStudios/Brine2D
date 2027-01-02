@@ -9,6 +9,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\Brine2D\Brine2D.csproj" />
+    <ProjectReference Include="..\..\src\Brine2D.Generators\Brine2D.Generators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
   </ItemGroup>
 
   <ItemGroup>

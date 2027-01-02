@@ -45,6 +45,7 @@ namespace Brine2D.ECS.Serialization;
 /// components <em>were</em> registered.
 /// </para>
 /// </remarks>
+[Obsolete("Use EntitySerializer, which works in trimmed and AOT games and reads the same files. AotEntitySerializer will be removed in 3.0.")]
 public sealed class AotEntitySerializer
 {
     private readonly ComponentTypeRegistry _registry;

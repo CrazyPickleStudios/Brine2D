@@ -23,6 +23,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\Brine2D\Brine2D.csproj" />
+    <!-- Package users get the generator automatically; project references have to ask for it. -->
+    <ProjectReference Include="..\..\src\Brine2D.Generators\Brine2D.Generators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
   </ItemGroup>
 
   <ItemGroup>
