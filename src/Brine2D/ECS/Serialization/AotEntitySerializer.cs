@@ -24,8 +24,8 @@ namespace Brine2D.ECS.Serialization;
 /// <para>
 /// <b>Trimmed / NativeAOT publishing.</b> Use <see cref="ComponentTypeRegistry.Register{T}(System.Text.Json.Serialization.Metadata.JsonTypeInfo{T})"/>
 /// with a source-generated <c>JsonSerializerContext</c> for each of your custom component
-/// types. Built-in engine components do not yet have a fully AOT-safe registration path
-/// (post-1.0 roadmap item).
+/// types. <see cref="ComponentTypeRegistry.RegisterBrineComponents"/> covers the built-in engine
+/// components in every build.
 /// </para>
 /// <para>
 /// <b>Behaviors are not serialized.</b> Only components are persisted. Re-add behaviors
@@ -183,12 +183,19 @@ public sealed class AotEntitySerializer
 
         foreach (var kvp in snapshot.Components)
         {
-            if (!_registry.TryDeserializeAndAttach(kvp.Key, kvp.Value, entity))
+            try
             {
-                _logger?.LogWarning(
-                    "Component type '{TypeName}' on entity '{Entity}' is not registered in the ComponentTypeRegistry and will be skipped. " +
-                    "Call registry.Register<T>(...) at startup for every component type you want to persist.",
-                    kvp.Key, snapshot.Name);
+                if (!_registry.TryDeserializeAndAttach(kvp.Key, kvp.Value, entity))
+                {
+                    _logger?.LogWarning(
+                        "Component type '{TypeName}' on entity '{Entity}' is not registered in the ComponentTypeRegistry and will be skipped. " +
+                        "Call registry.Register<T>(...) at startup for every component type you want to persist.",
+                        kvp.Key, snapshot.Name);
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger?.LogWarning(ex, "Failed to restore component {Type} on entity {Entity}", kvp.Key, snapshot.Name);
             }
         }
 

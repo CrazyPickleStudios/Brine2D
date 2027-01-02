@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using System.Buffers;
 using System.Diagnostics;
 using System.Numerics;
@@ -94,6 +95,8 @@ public class PhysicsBodyComponent : Component
     /// Thrown when assigning a <see cref="ChainShape"/> while <see cref="IsTrigger"/>, <see cref="IsBullet"/>,
     /// or a non-<see cref="PhysicsBodyType.Static"/> <see cref="BodyType"/> is already set.
     /// </exception>
+    // Loaded after BodyType, IsTrigger and IsBullet, which decide whether a shape is allowed.
+    [JsonPropertyOrder(1)]
     public ShapeDefinition? Shape
     {
         get => _shape;
@@ -622,12 +625,50 @@ public class PhysicsBodyComponent : Component
 
     internal IReadOnlyList<SubShape> SubShapes => _subShapes;
 
+    // Saved form of the sub-shapes, also loaded after BodyType.
+    [JsonInclude]
+    [JsonPropertyName("subShapes")]
+    [JsonPropertyOrder(2)]
+    internal List<SubShapeSnapshot>? SubShapeSnapshots
+    {
+        get => _subShapes.Count == 0
+            ? null
+            : _subShapes.Select(s => new SubShapeSnapshot
+            {
+                Definition = s.Definition,
+                IsTrigger = s.IsTrigger,
+                Friction = s.Friction,
+                Restitution = s.Restitution,
+                Layer = s.Layer,
+                CategoryBits = s.CategoryBits,
+                CollisionMask = s.CollisionMask,
+                GroupIndex = s.GroupIndex,
+                EnableHitEvents = s.EnableHitEvents
+            }).ToList();
+        set
+        {
+            foreach (var saved in value ?? [])
+            {
+                if (saved.Definition is null) continue;
+
+                var sub = AddSubShape(saved.Definition, saved.IsTrigger, saved.Friction, saved.Restitution);
+                sub.Layer = saved.Layer;
+                sub.CategoryBits = saved.CategoryBits;
+                sub.CollisionMask = saved.CollisionMask;
+                sub.GroupIndex = saved.GroupIndex;
+                sub.EnableHitEvents = saved.EnableHitEvents;
+            }
+        }
+    }
+
+    [JsonIgnore]
     public IReadOnlySet<Entity> CollidingEntities => _collidingEntities;
 
     /// <summary>
     /// Returns all bodies currently in active contact or sensor overlap with this body.
     /// This is the union of <see cref="ActiveContactPairs"/> and <see cref="ActiveSensorPairs"/>.
     /// </summary>
+    [JsonIgnore]
     public IEnumerable<PhysicsBodyComponent> CollidingBodies =>
         ActiveContactPairs.Concat<PhysicsBodyComponent>(ActiveSensorPairs);
 
@@ -753,6 +794,7 @@ public class PhysicsBodyComponent : Component
     /// The callback is invoked from the Box2D broad-phase on the simulation thread — keep it
     /// allocation-free.
     /// </summary>
+    [JsonIgnore]
     public Func<PhysicsBodyComponent, bool>? ShouldCollide
     {
         get;

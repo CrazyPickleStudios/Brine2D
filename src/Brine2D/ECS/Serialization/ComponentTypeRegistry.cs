@@ -32,8 +32,7 @@ namespace Brine2D.ECS.Serialization;
 /// usages during analysis. Suitable for non-trimmed publishing.
 /// </item>
 /// <item>
-/// <b>Reflection, automatic:</b> <see cref="RegisterAllComponents"/> and
-/// <see cref="RegisterBrineComponents"/>.
+/// <b>Reflection, automatic:</b> <see cref="RegisterAllComponents"/>.
 /// Scans one or more <see cref="Assembly"/> instances and registers every
 /// concrete (non-abstract, non-generic) <see cref="Component"/> subclass it finds.
 /// One call covers all components in the assembly with zero per-type boilerplate.
@@ -172,22 +171,45 @@ public sealed class ComponentTypeRegistry
 
     /// <summary>
     /// Registers all concrete <see cref="Component"/> subclasses built into the Brine2D engine.
-    /// Equivalent to <c>RegisterAllComponents(typeof(Component).Assembly)</c>.
+    /// Safe to use in trimmed and ahead-of-time compiled games.
     /// </summary>
     /// <remarks>
     /// Call this once at startup before registering your own game components.
-    /// Combine with <see cref="RegisterAllComponents"/> for your game assembly:
-    /// <code>
-    /// registry.RegisterBrineComponents();
-    /// registry.RegisterAllComponents(GetType().Assembly);
-    /// </code>
-    /// Not compatible with NativeAOT or IL trimming.
     /// </remarks>
     /// <returns>The number of engine component types registered.</returns>
-    [RequiresDynamicCode("Delegates to RegisterAllComponents which uses runtime reflection. Not AOT-compatible.")]
-    [RequiresUnreferencedCode("Delegates to RegisterAllComponents which scans assembly types at runtime. Not compatible with IL trimming.")]
     public int RegisterBrineComponents()
-        => RegisterAllComponents(typeof(Component).Assembly);
+    {
+        var context = BrineComponentContext.Default;
+
+        Register(context.AnimatorComponent);
+        Register(context.BuoyancyZoneComponent);
+        Register(context.DistanceJointComponent);
+        Register(context.MotorJointComponent);
+        Register(context.MouseJointComponent);
+        Register(context.PrismaticJointComponent);
+        Register(context.RevoluteJointComponent);
+        Register(context.WeldJointComponent);
+        Register(context.WheelJointComponent);
+        Register(context.KinematicCharacterBody);
+        Register(context.PhysicsBodyComponent);
+        Register(context.TransformComponent);
+        Register(context.AIControllerComponent);
+        Register(context.AudioListenerComponent);
+        Register(context.MusicSourceComponent);
+        Register(context.SoundEffectSourceComponent);
+        Register(context.PlayerControllerComponent);
+        Register(context.LifetimeComponent);
+        Register(context.CameraFollowComponent);
+        Register(context.CircleShapeComponent);
+        Register(context.LineShapeComponent);
+        Register(context.ParticleEmitterComponent);
+        Register(context.RectangleShapeComponent);
+        Register(context.SpriteComponent);
+        Register(context.PositionTweenComponent);
+        Register(context.TilemapComponent);
+
+        return 26;
+    }
 
     /// <summary>Returns whether a component type has been registered under its full type name.</summary>
     public bool IsRegistered<T>() where T : Component

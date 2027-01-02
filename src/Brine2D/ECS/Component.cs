@@ -1,4 +1,5 @@
-﻿using Brine2D.Core;
+﻿using System.Text.Json.Serialization;
+using Brine2D.Core;
 using Brine2D.ECS.Components;
 using Brine2D.Rendering;
 
@@ -19,6 +20,7 @@ public abstract class Component
     /// If you cache a component reference beyond the current frame, check this
     /// property before accessing entity state through it.
     /// </remarks>
+    [JsonIgnore]
     public Entity? Entity { get; internal set; }
 
     private bool _isEnabled = true;

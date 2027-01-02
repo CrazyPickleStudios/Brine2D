@@ -68,7 +68,9 @@ public class EntitySerializer
             new Vector2Converter()
         },
         ReferenceHandler = ReferenceHandler.IgnoreCycles,
-        IncludeFields = false
+        IncludeFields = false,
+        // Joint break forces and wall angle limits default to infinity.
+        NumberHandling = JsonNumberHandling.AllowNamedFloatingPointLiterals
     };
 
     public EntitySerializer(ILogger<EntitySerializer>? logger = null)

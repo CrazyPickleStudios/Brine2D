@@ -15,6 +15,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   when trimming. A generic method of your own that forwards a type to `LoadScene<T>`, `AddSystem<T>` or
   `AddBehavior<T>` may get a trim warning until its type parameter has the same `DynamicallyAccessedMembers` annotation.
   `EntitySerializer` still requires reflection.
+- **`ComponentTypeRegistry.RegisterBrineComponents` works in trimmed and AOT games.** It now uses source-generated JSON
+  instead of scanning the engine assembly.
 - **`SceneBuilder.Add(Type)`.** Registers one scene by runtime type, with the same startup validation as `Add<T>()`.
 - **`GameApplication.Run<TScene>()`.** A blocking counterpart to `RunAsync<TScene>()` that runs the game on the calling
   thread instead of a new one, with the same scene factory overload. Call it from the main thread, without awaiting
@@ -23,6 +25,15 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **Physics bodies with a shape could not be restored from a snapshot.** `EntitySerializer` dropped the body and
+  `AotEntitySerializer` threw. Sub-shapes were not saved at all, and a body with a `ShouldCollide` callback was left out.
+  Shapes in older snapshots were written without their geometry, so those bodies load without a shape.
+- **`AotEntitySerializer` stopped restoring at the first component it could not read.** It now logs a warning and
+  continues, like `EntitySerializer`.
+- **Entity snapshots contained the owning entity and world.** Every saved component included its `Entity`, and through
+  it the world, which grew save files with the size of the world. Older saves still load.
+- **Joints and `KinematicCharacterBody` were left out of snapshots.** Their infinite default limits could not be written
+  as JSON.
 - **Shaders on Metal (macOS).** The particle, blur and grayscale shaders were compiled to SPIR-V but handed to Metal as
   MSL, and every shader was loaded with an entry point name that Metal output does not contain. Checked by compiling the
   shaders on Windows; not yet run on a Mac.

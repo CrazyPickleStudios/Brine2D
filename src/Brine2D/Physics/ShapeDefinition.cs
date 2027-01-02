@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Text.Json.Serialization;
 
 namespace Brine2D.Physics;
 
@@ -17,6 +18,7 @@ namespace Brine2D.Physics;
 /// Set shape dimensions once at construction time where possible.
 /// </para>
 /// </summary>
+[JsonConverter(typeof(ShapeDefinitionJsonConverter))]
 public abstract record ShapeDefinition
 {
     /// <summary>Maximum polygon vertices supported by Box2D.</summary>

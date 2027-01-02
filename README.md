@@ -537,7 +537,7 @@ await serializer.SaveWorldAsync(world, "save.json");
 await serializer.LoadAndRestoreWorldAsync(world, "save.json");
 ~~~
 
-`RegisterAllComponents` scans an assembly for every concrete `Component` subclass and registers it in one call. For trimmed / NativeAOT publishing, use `Register<T>(JsonTypeInfo<T>)` per component type with a source-generated `JsonSerializerContext` instead.
+`RegisterAllComponents` scans an assembly for every concrete `Component` subclass and registers it in one call. `RegisterBrineComponents` also works in trimmed and NativeAOT builds. `RegisterAllComponents` does not: register each of your own component types with `Register<T>(JsonTypeInfo<T>)` and a source-generated `JsonSerializerContext` instead.
 
 **What is and isn't serialized:**
 
