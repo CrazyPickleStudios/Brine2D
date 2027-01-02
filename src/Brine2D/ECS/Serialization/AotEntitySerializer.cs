@@ -84,17 +84,25 @@ public sealed class AotEntitySerializer
 
         foreach (var component in entity.GetAllComponents())
         {
-            if (_registry.TrySerialize(component, out var element))
+            try
             {
-                var key = component.GetType().FullName ?? component.GetType().Name;
-                snapshot.Components[key] = element;
+                if (_registry.TrySerialize(component, out var element))
+                {
+                    var key = component.GetType().FullName ?? component.GetType().Name;
+                    snapshot.Components[key] = element;
+                }
+                else
+                {
+                    _logger?.LogWarning(
+                        "Component type '{Type}' on entity '{Entity}' is not registered in the ComponentTypeRegistry and will not be serialized. " +
+                        "Call registry.Register<{Type}>(...) at startup.",
+                        component.GetType().Name, entity.Name, component.GetType().Name);
+                }
             }
-            else
+            catch (Exception ex)
             {
-                _logger?.LogWarning(
-                    "Component type '{Type}' on entity '{Entity}' is not registered in the ComponentTypeRegistry and will not be serialized. " +
-                    "Call registry.Register<{Type}>(...) at startup.",
-                    component.GetType().Name, entity.Name, component.GetType().Name);
+                _logger?.LogWarning(ex, "Failed to serialize component {Type} on entity {Entity}",
+                    component.GetType().Name, entity.Name);
             }
         }
 

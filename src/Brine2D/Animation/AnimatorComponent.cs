@@ -211,5 +211,6 @@ public class AnimatorComponent : Component, IDisposable
     /// Gets the current frame of the primary animator, or <c>null</c> if no animation is active.
     /// Equivalent to <see cref="SpriteAnimator.CurrentFrame"/> on <see cref="Animator"/>.
     /// </summary>
+    [JsonIgnore]
     public SpriteFrame? CurrentFrame => Animator.CurrentFrame;
 }

@@ -9,6 +9,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **`ParticleForceRegistry`.** Register your own `IParticleForce` types so entity snapshots save them.
 - **Trimming and ahead-of-time compilation support.** The engine is now marked `IsAotCompatible`. Trimmed and AOT games
   need to do two things: give `SaveOptions.SerializerOptions` a source-generated `JsonSerializerContext` covering every
   saved type, and register scenes with `AddScene<T>()`, `Add<T>()` or `Add(Type)` rather than `SceneBuilder.AddRange`, which warns
@@ -25,6 +26,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **Particle emitters with forces, atlas regions or sub-emitter textures could not be restored from a snapshot.**
+  Built-in forces are now saved. Textures and atlas regions are left out; set them again after loading.
+- **An animator showing a frame with a texture or `UserData` could be left out of a snapshot,** and made
+  `AotEntitySerializer` fail the whole save. `AotEntitySerializer` now logs and skips a component it cannot write.
 - **Physics bodies with a shape could not be restored from a snapshot.** `EntitySerializer` dropped the body and
   `AotEntitySerializer` threw. Sub-shapes were not saved at all, and a body with a `ShouldCollide` callback was left out.
   Shapes in older snapshots were written without their geometry, so those bodies load without a shape.

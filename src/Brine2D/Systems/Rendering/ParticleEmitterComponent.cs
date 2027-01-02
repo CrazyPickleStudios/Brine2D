@@ -119,6 +119,7 @@ public class ParticleEmitterComponent : Component
     public float SpawnRadius { get; set; } = 0f;
     [JsonIgnore]
     public ITexture? ParticleTexture { get; set; }
+    [JsonIgnore]
     public AtlasRegion? ParticleAtlasRegion { get; set; }
 
     /// <summary>
@@ -126,6 +127,7 @@ public class ParticleEmitterComponent : Component
     /// When set, takes priority over <see cref="ParticleAtlasRegion"/>.
     /// Frames are distributed evenly across the lifetime (frame 0 at birth, last frame at death).
     /// </summary>
+    [JsonIgnore]
     public AtlasRegion[]? ParticleFrames { get; set; }
 
     public float InitialRotation { get; set; } = 0f;
@@ -311,6 +313,7 @@ public class ParticleEmitterComponent : Component
     /// are typically configured once and shared across resets.
     /// </para>
     /// </summary>
+    [JsonConverter(typeof(ParticleForceListJsonConverter))]
     public List<IParticleForce>? Forces { get; set; }
 
     /// <summary>

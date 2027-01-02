@@ -88,7 +88,9 @@ public sealed class SubEmitterConfig
     /// </summary>
     public float EndSpeedMultiplier { get; set; } = 1f;
 
+    [JsonIgnore]
     public ITexture? ParticleTexture { get; set; }
+    [JsonIgnore]
     public AtlasRegion? ParticleAtlasRegion { get; set; }
 
     /// <summary>
@@ -96,6 +98,7 @@ public sealed class SubEmitterConfig
     /// lifetime. When set, takes priority over <see cref="ParticleAtlasRegion"/>.
     /// Frames are distributed evenly across the lifetime (frame 0 at birth, last frame at death).
     /// </summary>
+    [JsonIgnore]
     public AtlasRegion[]? ParticleFrames { get; set; }
 
     public float InitialRotation { get; set; } = 0f;
