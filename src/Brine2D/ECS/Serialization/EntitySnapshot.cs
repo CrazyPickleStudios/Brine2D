@@ -34,6 +34,11 @@ public class EntitySnapshot
     [JsonPropertyName("name")]
     public string Name { get; set; } = string.Empty;
 
+    /// <summary>The entity's <see cref="Entity.SpawnName"/>, if it was spawned.</summary>
+    [JsonPropertyName("spawn")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Spawn { get; set; }
+
     [JsonPropertyName("tags")]
     public List<string> Tags { get; set; } = new();
 

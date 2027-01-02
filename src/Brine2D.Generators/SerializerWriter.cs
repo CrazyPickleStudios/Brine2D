@@ -98,12 +98,18 @@ internal sealed class SerializerWriter(SourceProductionContext output)
                     private static {{name}} ReadComponent{{id}}({{Element}} source, {{Json}} json)
                     {
                         var value = new {{name}}();
-            {{read}}            return value;
+                        ApplyComponent{{id}}(value, source, json);
+                        return value;
                     }
+
+                    // Changes only what the data contains, so a spawned entity keeps what saves leave out.
+                    private static void ApplyComponent{{id}}({{name}} value, {{Element}} source, {{Json}} json)
+                    {
+            {{read}}        }
 
             """);
 
-        _registrations.AppendLine($"            global::Brine2D.ECS.Serialization.ComponentSerializers.Register<{name}>(WriteComponent{id}, ReadComponent{id});");
+        _registrations.AppendLine($"            global::Brine2D.ECS.Serialization.ComponentSerializers.Register<{name}>(WriteComponent{id}, ReadComponent{id}, ApplyComponent{id});");
     }
 
     private static string? WhyNotSupported(INamedTypeSymbol type)

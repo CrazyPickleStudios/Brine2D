@@ -381,6 +381,32 @@ internal class EntityWorld : IEntityWorld, IDisposable
         return entity;
     }
 
+    public Entity Spawn(string spawnable, Action<Entity>? configure = null)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(spawnable);
+
+        if (!SpawnableRegistry.TryGet(spawnable, out var setUp))
+            throw new KeyNotFoundException(
+                $"Nothing named '{spawnable}' can be spawned. Mark a method [Spawnable(\"{spawnable}\")] or add it to SpawnableRegistry.");
+
+        var entity = CreateEntity(spawnable);
+        entity.SpawnName = spawnable;
+
+        try
+        {
+            setUp(entity, _activator.Services);
+            configure?.Invoke(entity);
+        }
+        catch
+        {
+            // A half-built entity is worse than none.
+            DestroyEntity(entity);
+            throw;
+        }
+
+        return entity;
+    }
+
     /// <inheritdoc cref="CreateEntity(string)"/>
     public T CreateEntity<T>(string name = "") where T : Entity, new()
     {

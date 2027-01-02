@@ -17,7 +17,9 @@ public static class ComponentSerializers
         string Name,
         Func<Component, ComponentJson, JsonElement> Serialize,
         Func<JsonElement, ComponentJson, Component> Deserialize,
-        Action<Entity, Component> Attach)
+        Action<Entity, Component> Attach,
+        Action<Component, JsonElement, ComponentJson> Apply,
+        Action<Entity> Remove)
     {
         public void Restore(Entity entity, JsonElement data, ComponentJson json) => Attach(entity, Deserialize(data, json));
     }
@@ -28,7 +30,8 @@ public static class ComponentSerializers
     /// <summary>Registers the save and load code for a component type.</summary>
     public static void Register<T>(
         Action<Utf8JsonWriter, T, ComponentJson> write,
-        Func<JsonElement, ComponentJson, T> read) where T : Component
+        Func<JsonElement, ComponentJson, T> read,
+        Action<T, JsonElement, ComponentJson> apply) where T : Component
     {
         var name = typeof(T).FullName ?? typeof(T).Name;
 
@@ -44,7 +47,9 @@ public static class ComponentSerializers
                 return JsonElement.ParseValue(ref reader);
             },
             read,
-            static (entity, component) => entity.AddComponent((T)component));
+            static (entity, component) => entity.AddComponent((T)component),
+            (component, data, json) => apply((T)component, data, json),
+            static entity => entity.RemoveComponent<T>());
 
         _byType[typeof(T)] = entry;
         _byName[name] = entry;

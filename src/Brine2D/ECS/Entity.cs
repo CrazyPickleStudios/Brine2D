@@ -37,6 +37,11 @@ public class Entity
     public long Id { get; } = Interlocked.Increment(ref _nextId);
     public string Name { get; set; } = string.Empty;
 
+    /// <summary>
+    /// The name this entity was spawned by, or null if it was not created with <see cref="IEntityWorld.Spawn"/>.
+    /// </summary>
+    public string? SpawnName { get; internal set; }
+
     private bool _isActive = true;
 
     /// <summary>

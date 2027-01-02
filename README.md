@@ -524,6 +524,28 @@ The save and load code for each component class is generated when you build, so 
 
 `AotEntitySerializer` and `ComponentTypeRegistry` are obsolete and will be removed in 3.0. `EntitySerializer` reads the files they wrote.
 
+**Spawnables — entities that load complete**
+
+A save holds values, not textures, behaviors or callbacks. Set up each kind of entity in a method marked `[Spawnable]`, and loading runs it again before applying the saved values.
+
+~~~csharp
+internal static class Enemies
+{
+    // Parameters after the entity come from the scene's services.
+    [Spawnable("goblin")]
+    internal static void Goblin(Entity e, GameAssets assets)
+    {
+        e.AddComponent<TransformComponent>();
+        e.AddComponent<SpriteComponent>(s => s.Texture = assets.Goblin);
+        e.AddBehavior<ChaseBehavior>();
+    }
+}
+
+var enemy = World.Spawn(Spawnables.Goblin);
+~~~
+
+Create the entity with `World.Spawn`; calling the method yourself records no name. Lists inside a component, such as sub-emitters, are replaced by the saved ones.
+
 **What is and isn't serialized:**
 
 | Persisted | Skipped |

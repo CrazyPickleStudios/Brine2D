@@ -147,6 +147,17 @@ public interface IEntityWorld : IDisposable
     Entity CreateEntity(string name = "");
 
     /// <summary>
+    /// Creates an entity and sets it up as the spawnable of that name: a method marked
+    /// <see cref="SpawnableAttribute"/>, or one added to <see cref="SpawnableRegistry"/>.
+    /// Saved games record the name, so the entity is set up the same way when loaded.
+    /// </summary>
+    /// <param name="spawnable">The spawnable's name, such as a constant from <c>Spawnables</c>.</param>
+    /// <param name="configure">Changes to make after it is set up, such as its position.</param>
+    /// <exception cref="KeyNotFoundException">No spawnable has that name.</exception>
+    Entity Spawn(string spawnable, Action<Entity>? configure = null)
+        => throw new NotSupportedException($"{GetType().Name} does not support spawning.");
+
+    /// <summary>
     /// Creates a new entity of a specific type.
     /// </summary>
     T CreateEntity<T>(string name = "") where T : Entity, new();

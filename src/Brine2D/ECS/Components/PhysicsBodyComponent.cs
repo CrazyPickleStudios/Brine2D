@@ -647,6 +647,8 @@ public class PhysicsBodyComponent : Component
             }).ToList();
         set
         {
+            ClearSubShapes();
+
             foreach (var saved in value ?? [])
             {
                 if (saved.Definition is null) continue;

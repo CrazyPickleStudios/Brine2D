@@ -141,16 +141,17 @@ public class EntitySerializer
             Id = entity.Id,
             Name = entity.Name,
             IsActive = entity.IsActive,
+            Spawn = entity.SpawnName,
             ParentId = entity.Parent?.Id ?? 0L
         };
 
         snapshot.Tags.AddRange(entity.Tags);
 
         var behaviors = entity.GetAllBehaviors();
-        if (behaviors.Count > 0)
+        if (behaviors.Count > 0 && entity.SpawnName is null)
             _logger?.LogWarning(
-                "Entity '{EntityName}' has {Count} behavior(s) ({Types}) that will not be serialized. " +
-                "Re-add behaviors after restore, or instantiate the entity from a prefab.",
+                "Entity '{EntityName}' has {Count} behavior(s) ({Types}) that will not be restored. " +
+                "Create it with World.Spawn so loading can add them again.",
                 entity.Name,
                 behaviors.Count,
                 string.Join(", ", behaviors.Select(b => b.GetType().Name)));
@@ -246,14 +247,64 @@ public class EntitySerializer
         world.ClearEntities();
         world.Flush();
 
-        // Pass 1 — create all entities and map snapshot ID -> restored entity
+        // Pass 1 — create all entities and map snapshot ID -> restored entity.
+        // Parents come first: spawning one may create children that later snapshots describe.
         var idMap = new Dictionary<long, Entity>(snapshot.Entities.Count);
-        foreach (var entitySnapshot in snapshot.Entities)
+        var spawnedChildren = new Dictionary<Entity, List<Entity>>();
+        var byId = new Dictionary<long, EntitySnapshot>();
+        foreach (var e in snapshot.Entities.Where(e => e.Id != 0))
+            byId[e.Id] = e;
+        var restored = new HashSet<EntitySnapshot>(ReferenceEqualityComparer.Instance);
+
+        void Restore(EntitySnapshot current)
         {
-            var entity = RestoreEntity(world, entitySnapshot);
-            if (entitySnapshot.Id != 0)
-                idMap[entitySnapshot.Id] = entity;
+            if (!restored.Add(current)) return;
+
+            Entity? parent = null;
+            if (byId.TryGetValue(current.ParentId, out var parentSnapshot))
+            {
+                Restore(parentSnapshot);
+                idMap.TryGetValue(parentSnapshot.Id, out parent);
+            }
+
+            // Take the matching child the parent's spawnable made, rather than creating a second one.
+            Entity? entity = null;
+            if (parent is not null && spawnedChildren.TryGetValue(parent, out var candidates))
+            {
+                entity = candidates.Find(c => c.SpawnName == current.Spawn && c.Name == current.Name)
+                         ?? candidates.Find(c => c.SpawnName == current.Spawn && current.Spawn is not null);
+                if (entity is not null) candidates.Remove(entity);
+            }
+
+            if (entity is not null)
+            {
+                ApplySnapshot(entity, current);
+            }
+            else
+            {
+                entity = RestoreEntity(world, current);
+                Track(entity);
+            }
+
+            if (current.Id != 0)
+                idMap[current.Id] = entity;
         }
+
+        void Track(Entity entity)
+        {
+            if (entity.SpawnName is null && entity.Children.Count == 0) return;
+
+            spawnedChildren[entity] = [.. entity.Children];
+            foreach (var child in entity.Children)
+                Track(child);
+        }
+
+        foreach (var entitySnapshot in snapshot.Entities)
+            Restore(entitySnapshot);
+
+        // Children a spawnable made that the save does not have were removed during play.
+        foreach (var child in spawnedChildren.Values.SelectMany(c => c))
+            child.Destroy();
 
         world.Flush();
 
@@ -278,34 +329,82 @@ public class EntitySerializer
     /// </summary>
     public Entity RestoreEntity(IEntityWorld world, EntitySnapshot snapshot)
     {
-        // Create entity
+        if (snapshot.Spawn is not null && SpawnableRegistry.Contains(snapshot.Spawn))
+        {
+            var spawned = world.Spawn(snapshot.Spawn);
+            ApplySnapshot(spawned, snapshot);
+            return spawned;
+        }
+
+        if (snapshot.Spawn is not null)
+            _logger?.LogWarning(
+                "Entity '{EntityName}' was spawned as '{Spawn}', which is not registered. It is restored from its saved values only.",
+                snapshot.Name, snapshot.Spawn);
+
         var entity = world.CreateEntity(snapshot.Name);
+        entity.SpawnName = snapshot.Spawn;
         entity.IsActive = snapshot.IsActive;
 
-        // Restore tags
         foreach (var tag in snapshot.Tags)
-        {
             entity.AddTag(tag);
-        }
 
-        // Restore components
-        foreach (var kvp in snapshot.Components)
-        {
-            var componentTypeName = kvp.Key;
-            var componentData = kvp.Value;
-
-            try
-            {
-                RestoreComponent(entity, componentTypeName, componentData);
-            }
-            catch (Exception ex)
-            {
-                _logger?.LogWarning(ex, "Failed to restore component {Type} on entity {Entity}",
-                    componentTypeName, snapshot.Name);
-            }
-        }
+        foreach (var (typeName, data) in snapshot.Components)
+            TryRestoreComponent(entity, typeName, data);
 
         return entity;
+    }
+
+    // Makes an entity a spawnable has already set up match the save.
+    private void ApplySnapshot(Entity entity, EntitySnapshot snapshot)
+    {
+        entity.Name = snapshot.Name;
+
+        foreach (var tag in entity.Tags.Except(snapshot.Tags).ToList())
+            entity.RemoveTag(tag);
+        foreach (var tag in snapshot.Tags)
+            entity.AddTag(tag);
+
+        var existing = entity.GetAllComponents().ToDictionary(c => c.GetType().FullName ?? c.GetType().Name);
+
+        // A component the save lacks was removed during play. Ones that cannot be saved are left alone.
+        foreach (var (typeName, component) in existing)
+        {
+            if (!snapshot.Components.ContainsKey(typeName) && ComponentSerializers.TryGet(component.GetType(), out var generated))
+                generated!.Remove(entity);
+        }
+
+        foreach (var (typeName, data) in snapshot.Components)
+        {
+            if (existing.TryGetValue(typeName, out var component) && ComponentSerializers.TryGet(component.GetType(), out var generated))
+            {
+                try
+                {
+                    generated!.Apply(component, data, _json);
+                }
+                catch (Exception ex)
+                {
+                    _logger?.LogWarning(ex, "Failed to restore component {Type} on entity {Entity}", typeName, snapshot.Name);
+                }
+            }
+            else
+            {
+                TryRestoreComponent(entity, typeName, data);
+            }
+        }
+
+        entity.IsActive = snapshot.IsActive;
+    }
+
+    private void TryRestoreComponent(Entity entity, string typeName, JsonElement data)
+    {
+        try
+        {
+            RestoreComponent(entity, typeName, data);
+        }
+        catch (Exception ex)
+        {
+            _logger?.LogWarning(ex, "Failed to restore component {Type} on entity {Entity}", typeName, entity.Name);
+        }
     }
 
     /// <summary>

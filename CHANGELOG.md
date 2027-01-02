@@ -9,6 +9,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **Spawnables.** Mark a static method `[Spawnable("goblin")]` and create that entity with
+  `World.Spawn(Spawnables.Goblin)`. Saves record the name, so loading runs the method again and then applies the saved
+  values, which brings back textures, behaviors and anything else a save cannot hold. `SpawnableRegistry.Add` adds
+  names at run time.
 - **`EntitySerializer` works in trimmed and AOT games.** The save and load code for each component class is now
   generated when you build, with nothing to register, and the file format is unchanged. The build warns (`BRINE001`,
   `BRINE002`) about a property or component it cannot handle; those are still saved with reflection. Read-only

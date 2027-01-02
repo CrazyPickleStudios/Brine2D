@@ -9,6 +9,8 @@ namespace Brine2D.ECS;
 /// </summary>
 internal sealed class ServiceProviderActivator(IServiceProvider serviceProvider) : IActivator
 {
+    public IServiceProvider Services => serviceProvider;
+
     public T CreateInstance<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] T>() where T : class
     {
         return ActivatorUtilities.CreateInstance<T>(serviceProvider);

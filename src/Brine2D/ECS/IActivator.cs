@@ -7,5 +7,7 @@ namespace Brine2D.ECS;
 /// </summary>
 internal interface IActivator
 {
+    IServiceProvider Services { get; }
+
     T CreateInstance<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] T>() where T : class;
 }
