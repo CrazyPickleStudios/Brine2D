@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Buffers;
 using System.Collections.Concurrent;
 using System.Reflection;
@@ -19,29 +20,19 @@ namespace Brine2D.ECS;
 internal class EntityWorld : IEntityWorld, IDisposable
 {
     // Caches per-Behavior type which of the three sorted order lists need to be dirtied
-    // when a behavior of that type is added or removed. Computed once via reflection and reused.
+    // when a behavior of that type is added or removed. Computed once and reused.
     private static readonly ConcurrentDictionary<Type, (bool Update, bool FixedUpdate, bool Render)>
         _behaviorPipelineCache = new();
 
-    private static (bool Update, bool FixedUpdate, bool Render) GetBehaviorPipelines(Type behaviorType)
+    private static (bool Update, bool FixedUpdate, bool Render) GetBehaviorPipelines(Behavior behavior)
     {
-        return _behaviorPipelineCache.GetOrAdd(behaviorType, static t =>
+        return _behaviorPipelineCache.GetOrAdd(behavior.GetType(), static (_, instance) =>
         {
-            bool update = false, fixedUpdate = false, render = false;
-
-            for (var current = t; current != null && current != typeof(Behavior); current = current.BaseType)
-            {
-                if (!update && current.GetMethod(nameof(Behavior.Update),
-                        BindingFlags.Instance | BindingFlags.Public | BindingFlags.DeclaredOnly) != null)
-                    update = true;
-                if (!fixedUpdate && current.GetMethod(nameof(Behavior.FixedUpdate),
-                        BindingFlags.Instance | BindingFlags.Public | BindingFlags.DeclaredOnly) != null)
-                    fixedUpdate = true;
-                if (!render && current.GetMethod(nameof(Behavior.Render),
-                        BindingFlags.Instance | BindingFlags.Public | BindingFlags.DeclaredOnly) != null)
-                    render = true;
-                if (update && fixedUpdate && render) break;
-            }
+            // A delegate bound to a virtual method points at the most derived override, which
+            // shows what the type overrides without looking methods up by name.
+            var update = IsOverridden(new Action<GameTime>(instance.Update));
+            var fixedUpdate = IsOverridden(new Action<GameTime>(instance.FixedUpdate));
+            var render = IsOverridden(new Action<IRenderer, GameTime>(instance.Render));
 
             // A behavior that overrides none of Update/FixedUpdate/Render participates in the
             // Update pipeline only. This ensures OnStart fires (dispatched from the Update loop
@@ -51,7 +42,9 @@ internal class EntityWorld : IEntityWorld, IDisposable
                 return (true, false, false);
 
             return (update, fixedUpdate, render);
-        });
+        }, behavior);
+
+        static bool IsOverridden(Delegate method) => method.Method.DeclaringType != typeof(Behavior);
     }
     private readonly DeferredList<Entity> _entities;
     private readonly DeferredList<Behavior> _behaviors = new();
@@ -151,7 +144,7 @@ internal class EntityWorld : IEntityWorld, IDisposable
     /// World.AddSystem&lt;PlayerControllerSystem&gt;();
     /// </code>
     /// </example>
-    public void AddSystem<T>(Action<T>? configure = null) where T : class, ISystem
+    public void AddSystem<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] T>(Action<T>? configure = null) where T : class, ISystem
     {
         if (_registeredSystems.ContainsKey(typeof(T)))
         {
@@ -1484,7 +1477,7 @@ internal class EntityWorld : IEntityWorld, IDisposable
         _behaviorsByUpdateOrder.Clear();
         foreach (var behavior in _behaviors)
         {
-            var (update, _, _) = GetBehaviorPipelines(behavior.GetType());
+            var (update, _, _) = GetBehaviorPipelines(behavior);
             if (update) _behaviorsByUpdateOrder.Add(behavior);
         }
 
@@ -1499,7 +1492,7 @@ internal class EntityWorld : IEntityWorld, IDisposable
         _behaviorsByFixedUpdateOrder.Clear();
         foreach (var behavior in _behaviors)
         {
-            var (_, fixedUpdate, _) = GetBehaviorPipelines(behavior.GetType());
+            var (_, fixedUpdate, _) = GetBehaviorPipelines(behavior);
             if (fixedUpdate) _behaviorsByFixedUpdateOrder.Add(behavior);
         }
 
@@ -1514,7 +1507,7 @@ internal class EntityWorld : IEntityWorld, IDisposable
         _behaviorsByRenderOrder.Clear();
         foreach (var behavior in _behaviors)
         {
-            var (_, _, render) = GetBehaviorPipelines(behavior.GetType());
+            var (_, _, render) = GetBehaviorPipelines(behavior);
             if (render) _behaviorsByRenderOrder.Add(behavior);
         }
 
@@ -1680,7 +1673,7 @@ internal class EntityWorld : IEntityWorld, IDisposable
     internal void NotifyBehaviorAdded(Entity entity, Behavior behavior)
     {
         _behaviors.Add(behavior);
-        var (update, fixedUpdate, render) = GetBehaviorPipelines(behavior.GetType());
+        var (update, fixedUpdate, render) = GetBehaviorPipelines(behavior);
         if (update) _behaviorUpdateOrderDirty = true;
         if (fixedUpdate) _behaviorFixedUpdateOrderDirty = true;
         if (render) _behaviorRenderOrderDirty = true;
@@ -1690,7 +1683,7 @@ internal class EntityWorld : IEntityWorld, IDisposable
     internal void NotifyBehaviorRemoved(Entity entity, Behavior behavior)
     {
         _behaviors.Remove(behavior);
-        var (update, fixedUpdate, render) = GetBehaviorPipelines(behavior.GetType());
+        var (update, fixedUpdate, render) = GetBehaviorPipelines(behavior);
         if (update) _behaviorUpdateOrderDirty = true;
         if (fixedUpdate) _behaviorFixedUpdateOrderDirty = true;
         if (render) _behaviorRenderOrderDirty = true;
@@ -1873,7 +1866,7 @@ internal class EntityWorld : IEntityWorld, IDisposable
         return count;
     }
 
-    internal T CreateBehavior<T>() where T : Behavior
+    internal T CreateBehavior<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] T>() where T : Behavior
     {
         var behavior = _activator.CreateInstance<T>();
         if (_frameworkServices != null)

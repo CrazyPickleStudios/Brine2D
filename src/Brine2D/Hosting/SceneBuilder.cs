@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using Brine2D.Engine;
 
 namespace Brine2D.Hosting;
@@ -24,15 +25,28 @@ public sealed class SceneBuilder
     /// <summary>
     /// Registers a scene, including startup-time dependency validation.
     /// </summary>
-    public SceneBuilder Add<TScene>() where TScene : Scene
+    public SceneBuilder Add<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TScene>() where TScene : Scene
     {
         _appBuilder.AddScene<TScene>();
         return this;
     }
 
     /// <summary>
+    /// Registers a scene by type, including startup-time dependency validation. Use
+    /// <see cref="Add{TScene}"/> when the type is known at compile time.
+    /// </summary>
+    /// <exception cref="ArgumentException">The type does not inherit from <see cref="Scene"/>.</exception>
+    public SceneBuilder Add([DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] Type sceneType)
+    {
+        _appBuilder.AddScene(sceneType);
+        return this;
+    }
+
+    /// <summary>
     /// Registers multiple scenes by type.
     /// </summary>
+    [Obsolete("Chain Add<TScene>() instead, or call Add(Type) for each type. AddRange will be removed in 3.0.")]
+    [RequiresUnreferencedCode("Types passed in an array can't be tracked by the trimmer. Use Add<TScene>() or Add(Type) instead.")]
     public SceneBuilder AddRange(params ReadOnlySpan<Type> sceneTypes)
     {
         foreach (var sceneType in sceneTypes)

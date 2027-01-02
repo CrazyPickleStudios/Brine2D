@@ -17,6 +17,18 @@ public sealed class JsonSaveDataTests : IDisposable
 
     private JsonSaveData CreateSaves() => new(new SaveOptions { Directory = _directory });
 
+    [Fact]
+    public void SerializerOptionsChangedBeforeFirstSaveStillApply()
+    {
+        var json = new System.Text.Json.JsonSerializerOptions();
+        var saves = new JsonSaveData(new SaveOptions { Directory = _directory, SerializerOptions = json });
+
+        json.PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.SnakeCaseLower;
+        saves.Save("k", new { HighScore = 5 });
+
+        File.ReadAllText(Path.Combine(_directory, "k.json")).Should().Contain("high_score");
+    }
+
     private sealed class Progress
     {
         public int Level { get; set; }

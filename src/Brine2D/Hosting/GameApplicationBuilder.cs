@@ -1,4 +1,5 @@
-﻿using Brine2D.Assets;
+﻿using System.Diagnostics.CodeAnalysis;
+using Brine2D.Assets;
 using Brine2D.Audio;
 using Brine2D.ECS;
 using Brine2D.Engine;
@@ -37,11 +38,12 @@ public sealed class GameApplicationBuilder
 
     private readonly HostApplicationBuilder _hostBuilder;
     private readonly Brine2DOptions _options = new();
-    private readonly HashSet<Type> _registeredScenes = new();
+    private readonly HashSet<SceneRegistration> _registeredScenes = new();
     private readonly HashSet<Type> _excludedDefaultSystems = new();
     private readonly List<Action<IEntityWorld>> _sceneConfigurations = [];
     private readonly List<Action<Brine2DBuilder>> _brineConfigurations = [];
     private bool _built;
+    [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)]
     private Type _fallbackSceneType = typeof(DefaultFallbackScene);
     private readonly List<(Type Type, Action<IEntityWorld> Register)> _additionalDefaultSystems = [];
 
@@ -86,7 +88,7 @@ public sealed class GameApplicationBuilder
     /// Registers a scene and defers dependency validation to <see cref="Build"/>.
     /// Registration is optional; unregistered scenes can still be loaded via ActivatorUtilities.
     /// </summary>
-    public GameApplicationBuilder AddScene<T>() where T : Scene
+    public GameApplicationBuilder AddScene<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] T>() where T : Scene
         => AddScene(typeof(T));
 
     /// <summary>
@@ -98,7 +100,7 @@ public sealed class GameApplicationBuilder
     /// When <see langword="true"/>, skips the <see cref="Scene"/> assignability check.
     /// Used by <see cref="SceneBuilder.AddRange"/> which pre-validates all types atomically.
     /// </param>
-    internal GameApplicationBuilder AddScene(Type sceneType, bool skipTypeCheck = false)
+    internal GameApplicationBuilder AddScene([DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] Type sceneType, bool skipTypeCheck = false)
     {
         ArgumentNullException.ThrowIfNull(sceneType);
         EnsureNotBuilt();
@@ -107,7 +109,7 @@ public sealed class GameApplicationBuilder
             throw new ArgumentException(
                 $"Type '{sceneType.Name}' does not inherit from Scene.", nameof(sceneType));
 
-        if (_registeredScenes.Add(sceneType))
+        if (_registeredScenes.Add(new SceneRegistration(sceneType)))
             Services.AddTransient(sceneType, sceneType);
 
         return this;
@@ -208,11 +210,11 @@ public sealed class GameApplicationBuilder
     /// builder.UseFallbackScene&lt;MyErrorScene&gt;();
     /// </code>
     /// </example>
-    public GameApplicationBuilder UseFallbackScene<T>() where T : Scene
+    public GameApplicationBuilder UseFallbackScene<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] T>() where T : Scene
     {
         EnsureNotBuilt();
         _fallbackSceneType = typeof(T);
-        if (_registeredScenes.Add(typeof(T)))
+        if (_registeredScenes.Add(new SceneRegistration(typeof(T))))
             Services.AddTransient(typeof(T), typeof(T));
         return this;
     }
@@ -228,7 +230,7 @@ public sealed class GameApplicationBuilder
     /// builder.AddDefaultSystem&lt;FogOfWarSystem&gt;();
     /// </code>
     /// </example>
-    public GameApplicationBuilder AddDefaultSystem<T>() where T : class, ISystem
+    public GameApplicationBuilder AddDefaultSystem<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] T>() where T : class, ISystem
     {
         EnsureNotBuilt();
         _additionalDefaultSystems.Add((typeof(T), w => w.AddSystem<T>()));
@@ -244,7 +246,7 @@ public sealed class GameApplicationBuilder
     /// builder.AddDefaultSystem&lt;FogOfWarSystem&gt;(s => s.Radius = 200f);
     /// </code>
     /// </example>
-    public GameApplicationBuilder AddDefaultSystem<T>(Action<T> configure) where T : class, ISystem
+    public GameApplicationBuilder AddDefaultSystem<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] T>(Action<T> configure) where T : class, ISystem
     {
         EnsureNotBuilt();
         ArgumentNullException.ThrowIfNull(configure);
@@ -276,7 +278,7 @@ public sealed class GameApplicationBuilder
 
     private void RegisterCoreServices()
     {
-        Services.AddSingleton(new RegisteredSceneRegistry(new HashSet<Type>(_registeredScenes)));
+        Services.AddSingleton(new RegisteredSceneRegistry(_registeredScenes.Select(s => s.Type).ToHashSet()));
 
         Services.AddSingleton(_options);
         Services.AddSingleton(_options.Window);
@@ -346,10 +348,10 @@ public sealed class GameApplicationBuilder
         _options.Validate();
         ValidateServiceRegistrations(registeredExact);
 
-        foreach (var sceneType in _registeredScenes)
-            ValidateSceneDependencies(sceneType, registeredExact, registeredOpenGeneric);
+        foreach (var scene in _registeredScenes)
+            ValidateSceneDependencies(scene.Type, registeredExact, registeredOpenGeneric);
 
-        if (!_registeredScenes.Contains(_fallbackSceneType))
+        if (!_registeredScenes.Contains(new SceneRegistration(_fallbackSceneType)))
             ValidateSceneDependencies(_fallbackSceneType, registeredExact, registeredOpenGeneric);
     }
 
@@ -378,8 +380,9 @@ public sealed class GameApplicationBuilder
                 warnings.Add("Window.Borderless is true but Headless mode is enabled; window settings are ignored in headless mode.");
         }
 
-        foreach (var sceneType in _registeredScenes)
+        foreach (var scene in _registeredScenes)
         {
+            var sceneType = scene.Type;
             var constructors = sceneType.GetConstructors();
             if (constructors.Length > 1 &&
                 !constructors.Any(c => c.GetCustomAttribute<ActivatorUtilitiesConstructorAttribute>() != null))
@@ -396,7 +399,7 @@ public sealed class GameApplicationBuilder
     }
 
     private static void ValidateSceneDependencies(
-        Type sceneType,
+        [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] Type sceneType,
         HashSet<Type> registeredExact,
         HashSet<Type> registeredOpenGeneric)
     {
@@ -556,6 +559,17 @@ public sealed class GameApplicationBuilder
             Environment.NewLine +
             $"Fix: Check your {delegateName} delegates in Program.cs.",
             inner);
+    }
+
+    // Carries the trimming annotation, which a plain HashSet<Type> would lose.
+    private readonly struct SceneRegistration([DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] Type type) : IEquatable<SceneRegistration>
+    {
+        [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)]
+        public Type Type { get; } = type;
+
+        public bool Equals(SceneRegistration other) => Type == other.Type;
+
+        public override int GetHashCode() => Type.GetHashCode();
     }
 
     private void EnsureNotBuilt()

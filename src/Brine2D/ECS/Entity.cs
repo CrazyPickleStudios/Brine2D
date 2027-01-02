@@ -1,4 +1,5 @@
-﻿using System.Buffers;
+﻿using System.Diagnostics.CodeAnalysis;
+using System.Buffers;
 using Brine2D.Core;
 using Brine2D.ECS.Components;
 using Microsoft.Extensions.Logging;
@@ -822,7 +823,7 @@ public class Entity
     ///       .AddBehavior&lt;PlayerShootingBehavior&gt;();
     /// </code>
     /// </example>
-    public Entity AddBehavior<T>() where T : Behavior
+    public Entity AddBehavior<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] T>() where T : Behavior
     {
         if (_world == null)
             throw new InvalidOperationException("Cannot add behavior - entity is not in a world");
@@ -865,7 +866,7 @@ public class Entity
     /// <param name="configure">An action to configure the behavior before it is attached.</param>
     /// <returns>This entity for method chaining.</returns>
     /// <exception cref="InvalidOperationException">Thrown if entity is not in a world.</exception>
-    public Entity AddBehavior<T>(Action<T> configure) where T : Behavior
+    public Entity AddBehavior<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] T>(Action<T> configure) where T : Behavior
     {
         if (_world == null)
             throw new InvalidOperationException("Cannot add behavior - entity is not in a world");

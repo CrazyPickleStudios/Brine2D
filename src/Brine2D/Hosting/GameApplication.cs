@@ -1,4 +1,5 @@
-﻿using Brine2D.Audio;
+﻿using System.Diagnostics.CodeAnalysis;
+using Brine2D.Audio;
 using Brine2D.Engine;
 using Brine2D.Threading;
 using Microsoft.Extensions.DependencyInjection;
@@ -63,7 +64,7 @@ public sealed class GameApplication : IAsyncDisposable
     /// <exception cref="InvalidOperationException">Thrown if the game is already running.</exception>
     /// <exception cref="ObjectDisposedException">Thrown if the application has been disposed.</exception>
     [Obsolete("Use Run<TScene>() from the main thread instead. RunAsync starts a separate game thread, which macOS and iOS do not allow.")]
-    public Task RunAsync<TScene>(CancellationToken cancellationToken = default)
+    public Task RunAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TScene>(CancellationToken cancellationToken = default)
         where TScene : Scene
         => RunAsync<TScene>(sceneFactory: null, cancellationToken);
 
@@ -96,7 +97,7 @@ public sealed class GameApplication : IAsyncDisposable
     /// <exception cref="InvalidOperationException">Thrown if the game is already running.</exception>
     /// <exception cref="ObjectDisposedException">Thrown if the application has been disposed.</exception>
     [Obsolete("Use Run<TScene>() from the main thread instead. RunAsync starts a separate game thread, which macOS and iOS do not allow.")]
-    public Task RunAsync<TScene>(
+    public Task RunAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TScene>(
         Func<IServiceProvider, TScene>? sceneFactory,
         CancellationToken cancellationToken = default)
         where TScene : Scene
@@ -128,7 +129,7 @@ public sealed class GameApplication : IAsyncDisposable
     /// </exception>
     /// <exception cref="ObjectDisposedException">Thrown if the application has been disposed.</exception>
     /// <exception cref="OperationCanceledException">Thrown if the game is cancelled during startup.</exception>
-    public void Run<TScene>(CancellationToken cancellationToken = default)
+    public void Run<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TScene>(CancellationToken cancellationToken = default)
         where TScene : Scene
         => Run<TScene>(sceneFactory: null, cancellationToken);
 
@@ -154,7 +155,7 @@ public sealed class GameApplication : IAsyncDisposable
     /// </exception>
     /// <exception cref="ObjectDisposedException">Thrown if the application has been disposed.</exception>
     /// <exception cref="OperationCanceledException">Thrown if the game is cancelled during startup.</exception>
-    public void Run<TScene>(
+    public void Run<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TScene>(
         Func<IServiceProvider, TScene>? sceneFactory,
         CancellationToken cancellationToken = default)
         where TScene : Scene
@@ -250,7 +251,7 @@ public sealed class GameApplication : IAsyncDisposable
             ExceptionDispatchInfo.Capture(forcedShutdownException).Throw();
     }
 
-    private Action<CancellationToken> GameSession<TScene>(Func<IServiceProvider, TScene>? sceneFactory)
+    private Action<CancellationToken> GameSession<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TScene>(Func<IServiceProvider, TScene>? sceneFactory)
         where TScene : Scene
         => token =>
         {

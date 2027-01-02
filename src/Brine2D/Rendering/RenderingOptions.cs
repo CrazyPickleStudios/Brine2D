@@ -110,4 +110,19 @@ public sealed class RenderingOptions
     public bool InlineImeComposition { get; set; } = true;
 
     public Color ClearColor { get; set; } = Color.FromArgb(255, 52, 78, 65);
+
+    // Mirrors the attributes above without reflection, so it works in trimmed and AOT builds.
+    internal void Validate(ICollection<string> errors)
+    {
+        if (TargetFPS is < 0 or > 240)
+            errors.Add("TargetFPS must be between 0 (uncapped) and 240");
+        if (MaxDeltaTimeMs is < 1 or > 1000)
+            errors.Add("MaxDeltaTimeMs must be between 1 and 1000.");
+        if (MaxVerticesPerFrame is < 1000 or > 1_000_000)
+            errors.Add("MaxVerticesPerFrame must be between 1,000 and 1,000,000");
+        if (MaxParticlesPerFrame is < 100 or > 1_000_000)
+            errors.Add("MaxParticlesPerFrame must be between 100 and 1,000,000");
+        if (MsaaSamples is < 1 or > 8)
+            errors.Add("MsaaSamples must be 1 (no MSAA) or a power of two up to 8");
+    }
 }

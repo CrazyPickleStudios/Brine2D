@@ -113,4 +113,19 @@ public class ECSOptions
         {
             MaxDegreeOfParallelism = WorkerThreadCount ?? -1
         };
+
+    // Mirrors the attributes above without reflection, so it works in trimmed and AOT builds.
+    internal void Validate(ICollection<string> errors)
+    {
+        if (InitialEntityCapacity is < 16 or > 1_000_000)
+            errors.Add("InitialEntityCapacity must be between 16 and 1,000,000");
+        if (WorkerThreadCount is < 1 or > 128)
+            errors.Add("WorkerThreadCount must be between 1 and 128 if specified");
+        if (ParallelEntityThreshold < 1)
+            errors.Add("ParallelEntityThreshold must be at least 1");
+        if (FixedTimeStepMs is not (>= 1 and <= 200))
+            errors.Add("FixedTimeStepMs must be between 1 and 200");
+        if (MaxFixedStepsPerFrame is < 1 or > 60)
+            errors.Add("MaxFixedStepsPerFrame must be between 1 and 60");
+    }
 }

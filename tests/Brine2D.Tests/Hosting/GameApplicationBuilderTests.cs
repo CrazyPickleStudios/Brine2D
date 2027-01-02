@@ -118,7 +118,29 @@ public sealed class GameApplicationBuilderTests
         var builder = Headless();
 
         Assert.Throws<ArgumentException>(() =>
+            builder.AddScenes(s => s.Add(typeof(string))));
+    }
+
+    [Fact]
+    public void AddScenes_SceneByType_ValidatesDependencies()
+    {
+        var builder = Headless();
+        builder.AddScenes(s => s.Add(typeof(SceneWithUnregisteredDep)));
+
+        var ex = Assert.Throws<GameConfigurationException>(() => builder.Build());
+
+        Assert.Contains(nameof(IUnregisteredService), ex.Message);
+    }
+
+    [Fact]
+    public void AddRange_NonSceneType_Throws()
+    {
+        var builder = Headless();
+
+#pragma warning disable CS0618 // Still supported until 3.0.
+        Assert.Throws<ArgumentException>(() =>
             builder.AddScenes(s => s.AddRange(typeof(string))));
+#pragma warning restore CS0618
     }
 
     private sealed class EmptyScene : Scene { }

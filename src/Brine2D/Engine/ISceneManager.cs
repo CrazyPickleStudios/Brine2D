@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using Brine2D.Core;
 
 namespace Brine2D.Engine;
@@ -31,7 +32,7 @@ public interface ISceneManager
     /// returned task does not represent load completion. React to the transition in the target
     /// scene's <see cref="Scene.OnEnter"/> or handle failures via <see cref="SceneLoadFailed"/>.
     /// </summary>
-    void LoadScene<TScene>(
+    void LoadScene<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TScene>(
         ISceneTransition? transition = null,
         CancellationToken cancellationToken = default)
         where TScene : Scene;
@@ -39,7 +40,7 @@ public interface ISceneManager
     /// <summary>
     /// Requests a scene transition with a loading screen displayed during the load.
     /// </summary>
-    void LoadScene<TScene, TLoadingScene>(
+    void LoadScene<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TScene, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TLoadingScene>(
         ISceneTransition? transition = null,
         CancellationToken cancellationToken = default)
         where TScene : Scene
@@ -50,7 +51,7 @@ public interface ISceneManager
     /// Use for data-driven flows where the scene type is not known at compile time.
     /// </summary>
     void LoadScene(
-        Type sceneType,
+        [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] Type sceneType,
         ISceneTransition? transition = null,
         LoadingScene? loadingScreen = null,
         CancellationToken cancellationToken = default);
@@ -59,7 +60,7 @@ public interface ISceneManager
     /// Requests a scene transition using a factory function.
     /// Use when you need to pass runtime data that DI alone cannot provide.
     /// </summary>
-    void LoadScene<TScene>(
+    void LoadScene<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TScene>(
         Func<IServiceProvider, TScene> sceneFactory,
         ISceneTransition? transition = null,
         LoadingScene? loadingScreen = null,

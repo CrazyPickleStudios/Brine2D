@@ -24,8 +24,16 @@ namespace Brine2D.Assets;
 /// }
 /// </code>
 /// </example>
+// Keeps the fields and properties of every subclass when trimming: they are how assets are discovered.
+[DynamicallyAccessedMembers(ManifestMembers)]
 public abstract class AssetManifest
 {
+    private const DynamicallyAccessedMemberTypes ManifestMembers =
+        DynamicallyAccessedMemberTypes.PublicFields |
+        DynamicallyAccessedMemberTypes.NonPublicFields |
+        DynamicallyAccessedMemberTypes.PublicProperties |
+        DynamicallyAccessedMemberTypes.NonPublicProperties;
+
     private static readonly Lock _fieldCacheLock = new();
     private static readonly Dictionary<Type, FieldInfo[]> _fieldCache = new();
     private IReadOnlyList<IAssetRef>? _cachedRefs;
@@ -92,9 +100,6 @@ public abstract class AssetManifest
     /// Returns all <see cref="AssetRef{T}"/> fields declared on this manifest instance.
     /// FieldInfo is cached per concrete type; resolved refs are cached per instance.
     /// </summary>
-    [UnconditionalSuppressMessage("Trimming", "IL2070",
-        Justification = "AssetManifest subclasses are application types instantiated by user code; " +
-                        "their fields and properties are not subject to member-level trimming.")]
     internal IReadOnlyList<IAssetRef> GetAll()
     {
         var cached = Volatile.Read(ref _cachedRefs);
@@ -136,12 +141,13 @@ public abstract class AssetManifest
         return Interlocked.CompareExchange(ref _cachedUniqueKeys, keys, null) ?? keys;
     }
 
+    // The walk up the hierarchy reads each base class's private members through Type.BaseType,
+    // which the analyzer can't follow. Every class it visits derives from AssetManifest, so the
+    // annotation on AssetManifest has already preserved them.
+    [UnconditionalSuppressMessage("Trimming", "IL2075",
+        Justification = "Every type walked derives from AssetManifest, whose annotation preserves its members.")]
     private static FieldInfo[] GetCachedFields(
-        [DynamicallyAccessedMembers(
-            DynamicallyAccessedMemberTypes.PublicFields |
-            DynamicallyAccessedMemberTypes.NonPublicFields |
-            DynamicallyAccessedMemberTypes.PublicProperties |
-            DynamicallyAccessedMemberTypes.NonPublicProperties)]
+        [DynamicallyAccessedMembers(ManifestMembers)]
         Type manifestType)
     {
         lock (_fieldCacheLock)

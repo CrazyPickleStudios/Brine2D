@@ -13,8 +13,6 @@ namespace Brine2D.Tilemap;
 /// </summary>
 public class TmjLoader : ITilemapLoader
 {
-    private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNameCaseInsensitive = true };
-
     private readonly ILogger<TmjLoader>? _logger;
 
     private readonly AssetOptions? _assetOptions;
@@ -35,7 +33,7 @@ public class TmjLoader : ITilemapLoader
         _logger?.LogInformation("Loading tilemap from: {Path}", path);
 
         var json = await File.ReadAllTextAsync(path, cancellationToken);
-        var tmjMap = JsonSerializer.Deserialize<TmjMap>(json, JsonOptions);
+        var tmjMap = JsonSerializer.Deserialize(json, TmjJsonContext.Default.TmjMap);
 
         if (tmjMap == null)
             throw new InvalidOperationException($"Failed to parse tilemap file: {path}");
@@ -134,7 +132,7 @@ public class TmjLoader : ITilemapLoader
             _logger?.LogInformation("Loading external tileset from: {Path}", tsjPath);
 
             var tsjJson = await File.ReadAllTextAsync(tsjPath, cancellationToken);
-            var tsjData = JsonSerializer.Deserialize<TmjTileset>(tsjJson, JsonOptions)
+            var tsjData = JsonSerializer.Deserialize(tsjJson, TmjJsonContext.Default.TmjTileset)
                 ?? throw new InvalidOperationException($"Failed to parse external tileset file: {tsjPath}");
 
             // firstgid lives in the map reference, not the .tsj file.

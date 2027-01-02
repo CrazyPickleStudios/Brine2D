@@ -1,6 +1,7 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Buffers;
 using System.Text.Json;
+using System.Text.Json.Serialization.Metadata;
 using Microsoft.Extensions.Logging;
 
 namespace Brine2D.Persistence;
@@ -16,12 +17,6 @@ public sealed class JsonSaveData : ISaveData
     private static readonly SearchValues<char> InvalidKeyChars = SearchValues.Create(
         "<>:\"/\\|?*" + string.Concat(Enumerable.Range(0, 32).Select(i => (char)i)));
 
-    private static readonly JsonSerializerOptions DefaultSerializerOptions = new()
-    {
-        WriteIndented = true,
-        IncludeFields = true
-    };
-
     private readonly string _directory;
     private readonly JsonSerializerOptions _serializerOptions;
     private readonly ILogger<JsonSaveData>? _logger;
@@ -31,7 +26,7 @@ public sealed class JsonSaveData : ISaveData
         ArgumentNullException.ThrowIfNull(options);
 
         _directory = options.ResolveDirectory();
-        _serializerOptions = options.SerializerOptions ?? DefaultSerializerOptions;
+        _serializerOptions = CreateSerializerOptions(options.SerializerOptions);
         _logger = logger;
     }
 
@@ -53,7 +48,7 @@ public sealed class JsonSaveData : ISaveData
         {
             using (var stream = File.Create(tempPath))
             {
-                JsonSerializer.Serialize(stream, value, _serializerOptions);
+                JsonSerializer.Serialize(stream, value, GetTypeInfo<T>());
             }
 
             File.Move(tempPath, path, overwrite: true);
@@ -90,7 +85,7 @@ public sealed class JsonSaveData : ISaveData
         try
         {
             using var stream = File.OpenRead(path);
-            value = JsonSerializer.Deserialize<T>(stream, _serializerOptions);
+            value = JsonSerializer.Deserialize(stream, GetTypeInfo<T>());
             return value is not null;
         }
         catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
@@ -113,6 +108,25 @@ public sealed class JsonSaveData : ISaveData
         File.Delete(path);
         return true;
     }
+
+    // The caller's options instance is used directly, not copied, so changes made to it before the
+    // first save or load still apply. A resolver already set (a source-generated context) is kept.
+    // Without one, reflection is used, which .NET turns off in trimmed and AOT apps.
+    [UnconditionalSuppressMessage("Trimming", "IL2026",
+        Justification = "The reflection resolver is only created when JsonSerializer.IsReflectionEnabledByDefault.")]
+    [UnconditionalSuppressMessage("AOT", "IL3050",
+        Justification = "The reflection resolver is only created when JsonSerializer.IsReflectionEnabledByDefault.")]
+    private static JsonSerializerOptions CreateSerializerOptions(JsonSerializerOptions? configured)
+    {
+        var options = configured ?? new JsonSerializerOptions { WriteIndented = true, IncludeFields = true };
+
+        if (options.TypeInfoResolver is null && JsonSerializer.IsReflectionEnabledByDefault)
+            options.TypeInfoResolver = new DefaultJsonTypeInfoResolver();
+
+        return options;
+    }
+
+    private JsonTypeInfo<T> GetTypeInfo<T>() => (JsonTypeInfo<T>)_serializerOptions.GetTypeInfo(typeof(T));
 
     private string GetPath(string key)
     {

@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 namespace Brine2D.ECS;
 
 /// <summary>
@@ -6,5 +7,5 @@ namespace Brine2D.ECS;
 /// </summary>
 internal interface IActivator
 {
-    T CreateInstance<T>() where T : class;
+    T CreateInstance<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] T>() where T : class;
 }

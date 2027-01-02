@@ -1,4 +1,5 @@
-﻿using System.Collections.Concurrent;
+﻿using System.Diagnostics.CodeAnalysis;
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using Brine2D.Core;
 using Brine2D.ECS;
@@ -192,14 +193,14 @@ internal sealed class SceneManager : ISceneManager, ISceneLoop, IAsyncDisposable
         _disposeCts.Dispose();
     }
 
-    public void LoadScene<TScene>(
+    public void LoadScene<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TScene>(
         ISceneTransition? transition = null,
         CancellationToken cancellationToken = default)
         where TScene : Scene
         => LoadSceneCore(typeof(TScene), transition, null, cancellationToken);
 
     public void LoadScene(
-        Type sceneType,
+        [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] Type sceneType,
         ISceneTransition? transition = null,
         LoadingScene? loadingScreen = null,
         CancellationToken cancellationToken = default)
@@ -211,7 +212,7 @@ internal sealed class SceneManager : ISceneManager, ISceneLoop, IAsyncDisposable
     }
 
     private void LoadSceneCore(
-        Type sceneType,
+        [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] Type sceneType,
         ISceneTransition? transition,
         LoadingScene? loadingScreen,
         CancellationToken cancellationToken)
@@ -232,7 +233,7 @@ internal sealed class SceneManager : ISceneManager, ISceneLoop, IAsyncDisposable
         _ = LoadSceneInternalAsync(sceneType, transition, loadingScreen, null, cancellationToken);
     }
 
-    public void LoadScene<TScene>(
+    public void LoadScene<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TScene>(
         Func<IServiceProvider, TScene> sceneFactory,
         ISceneTransition? transition = null,
         LoadingScene? loadingScreen = null,
@@ -261,7 +262,7 @@ internal sealed class SceneManager : ISceneManager, ISceneLoop, IAsyncDisposable
     /// Blocking initial scene load used exclusively by <see cref="GameApplication"/> before the game loop starts.
     /// Not part of the public <see cref="ISceneManager"/> contract.
     /// </summary>
-    internal Task LoadInitialSceneAsync<TScene>(
+    internal Task LoadInitialSceneAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TScene>(
         Func<IServiceProvider, TScene>? sceneFactory,
         CancellationToken cancellationToken)
         where TScene : Scene
@@ -604,10 +605,10 @@ internal sealed class SceneManager : ISceneManager, ISceneLoop, IAsyncDisposable
     }
 
     private Task LoadSceneInternalAsync(
-        Type sceneType,
+        [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] Type sceneType,
         ISceneTransition? transition,
         LoadingScene? loadingScreen,
-        Type? loadingScreenType,
+        [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] Type? loadingScreenType,
         CancellationToken cancellationToken)
     {
         BeginSceneLoad();
@@ -647,7 +648,7 @@ internal sealed class SceneManager : ISceneManager, ISceneLoop, IAsyncDisposable
         return task;
     }
 
-    public void LoadScene<TScene, TLoadingScene>(
+    public void LoadScene<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TScene, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TLoadingScene>(
         ISceneTransition? transition = null,
         CancellationToken cancellationToken = default)
         where TScene : Scene
@@ -674,7 +675,7 @@ internal sealed class SceneManager : ISceneManager, ISceneLoop, IAsyncDisposable
         string logName,
         ISceneTransition? transition,
         LoadingScene? loadingScreen,
-        Type? loadingScreenType,
+        [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] Type? loadingScreenType,
         CancellationToken cancellationToken)
     {
         Debug.Assert(_isLoadingScene, $"Callers must invoke {nameof(BeginSceneLoad)} before calling this method.");
@@ -974,8 +975,12 @@ internal sealed class SceneManager : ISceneManager, ISceneLoop, IAsyncDisposable
     }
 
     private readonly record struct DeferredTransitionRequest(
+        [param: DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)]
+        [property: DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)]
         Type? SceneType,
         Func<IServiceProvider, Scene>? SceneFactory,
+        [param: DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)]
+        [property: DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)]
         Type? LoadingScreenType,
         LoadingScene? LoadingScreen,
         ISceneTransition? Transition,

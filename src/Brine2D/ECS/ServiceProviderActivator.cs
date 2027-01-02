@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Brine2D.ECS;
@@ -8,7 +9,7 @@ namespace Brine2D.ECS;
 /// </summary>
 internal sealed class ServiceProviderActivator(IServiceProvider serviceProvider) : IActivator
 {
-    public T CreateInstance<T>() where T : class
+    public T CreateInstance<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] T>() where T : class
     {
         return ActivatorUtilities.CreateInstance<T>(serviceProvider);
     }

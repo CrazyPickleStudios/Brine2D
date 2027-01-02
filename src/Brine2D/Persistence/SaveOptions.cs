@@ -22,6 +22,11 @@ public sealed class SaveOptions
     /// <summary>
     /// JSON settings used to read and write save files. When null, indented output with
     /// public fields included is used.
+    /// <para>
+    /// Trimmed and ahead-of-time compiled games (including iOS and web builds) must set
+    /// <see cref="JsonSerializerOptions.TypeInfoResolver"/> to a source-generated
+    /// <see cref="System.Text.Json.Serialization.JsonSerializerContext"/> that covers every saved type.
+    /// </para>
     /// </summary>
     public JsonSerializerOptions? SerializerOptions { get; set; }
 

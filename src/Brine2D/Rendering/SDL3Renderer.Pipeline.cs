@@ -323,25 +323,17 @@ internal sealed partial class SDL3Renderer
     private void LoadParticleShaders()
     {
         var driverName = SDL3.SDL.GetGPUDeviceDriver(_device);
-        var target = GetShaderTarget(driverName);
-        var shaderFormat = GetShaderFormatForTarget(target);
+        var format = ShaderCompiler.GetTargetFormat(driverName);
 
-        var vertexBytecode = CompileParticleHLSL(
-            ParticleShaders.ParticleVertexShaderHLSL,
-            SDL3.ShaderCross.ShaderStage.Vertex,
-            target);
-
-        var fragmentBytecode = CompileParticleHLSL(
-            ParticleShaders.ParticleFragmentShaderHLSL,
-            SDL3.ShaderCross.ShaderStage.Fragment,
-            target);
+        var vertex = ShaderCompiler.CompileHLSL(ParticleShaders.ParticleVertexShaderHLSL, ShaderStage.Vertex, format);
+        var fragment = ShaderCompiler.CompileHLSL(ParticleShaders.ParticleFragmentShaderHLSL, ShaderStage.Fragment, format);
 
         var vs = new SDL3Shader("ParticleVertex", ShaderStage.Vertex, _loggerFactory.CreateLogger<SDL3Shader>());
-        if (!vs.Compile(_device, vertexBytecode, "main", shaderFormat))
+        if (!vs.Compile(_device, vertex.Code, vertex.EntryPoint, vertex.Format))
             throw new InvalidOperationException("Failed to compile particle vertex shader.");
 
         var fs = new SDL3Shader("ParticleFragment", ShaderStage.Fragment, _loggerFactory.CreateLogger<SDL3Shader>());
-        if (!fs.Compile(_device, fragmentBytecode, "main", shaderFormat))
+        if (!fs.Compile(_device, fragment.Code, fragment.EntryPoint, fragment.Format))
         {
             vs.Dispose();
             throw new InvalidOperationException("Failed to compile particle fragment shader.");
@@ -352,73 +344,8 @@ internal sealed partial class SDL3Renderer
 
         _logger.LogInformation(
             "Particle shaders compiled via ShaderCross (driver: {Driver}, format: {Format})",
-            driverName, shaderFormat);
+            driverName, format);
     }
-
-    private static byte[] CompileParticleHLSL(
-        string hlsl,
-        SDL3.ShaderCross.ShaderStage stage,
-        SDL3.SDL.GPUShaderFormat target)
-    {
-        var sourcePtr = System.Runtime.InteropServices.Marshal.StringToCoTaskMemUTF8(hlsl);
-        var entrypointPtr = System.Runtime.InteropServices.Marshal.StringToCoTaskMemUTF8("main");
-        try
-        {
-            var hlslInfo = new SDL3.ShaderCross.HLSLInfo
-            {
-                Source = sourcePtr,
-                Entrypoint = entrypointPtr,
-                IncludeDir = IntPtr.Zero,
-                Defines = IntPtr.Zero,
-                ShaderStage = stage,
-                Props = 0
-            };
-
-            nint resultPtr;
-            nuint size;
-
-            switch (target)
-            {
-                case SDL3.SDL.GPUShaderFormat.DXIL:
-                    resultPtr = SDL3.ShaderCross.CompileDXILFromHLSL(ref hlslInfo, out size);
-                    break;
-                case SDL3.SDL.GPUShaderFormat.DXBC:
-                    resultPtr = SDL3.ShaderCross.CompileDXBCFromHLSL(ref hlslInfo, out size);
-                    break;
-                default:
-                    resultPtr = SDL3.ShaderCross.CompileSPIRVFromHLSL(ref hlslInfo, out size);
-                    break;
-            }
-
-            if (resultPtr == IntPtr.Zero || size == 0)
-                throw new InvalidOperationException(
-                    $"ShaderCross failed to compile particle {stage} shader for {target}");
-
-            var bytes = new byte[size];
-            System.Runtime.InteropServices.Marshal.Copy(resultPtr, bytes, 0, (int)size);
-            SDL3.SDL.Free(resultPtr);
-            return bytes;
-        }
-        finally
-        {
-            System.Runtime.InteropServices.Marshal.FreeCoTaskMem(sourcePtr);
-            System.Runtime.InteropServices.Marshal.FreeCoTaskMem(entrypointPtr);
-        }
-    }
-
-    private static SDL3.SDL.GPUShaderFormat GetShaderTarget(string driverName)
-    {
-        return driverName switch
-        {
-            "vulkan" => SDL3.SDL.GPUShaderFormat.SPIRV,
-            "metal" => SDL3.SDL.GPUShaderFormat.MSL,
-            "direct3d12" => SDL3.SDL.GPUShaderFormat.DXIL,
-            "direct3d11" => SDL3.SDL.GPUShaderFormat.DXBC,
-            _ => SDL3.SDL.GPUShaderFormat.SPIRV
-        };
-    }
-
-    private static SDL3.SDL.GPUShaderFormat GetShaderFormatForTarget(SDL3.SDL.GPUShaderFormat target) => target;
 
     /// <summary>
     /// Creates particle pipelines for all blend modes targeting the swapchain format.

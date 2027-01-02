@@ -5,8 +5,6 @@ using Brine2D.Rendering;
 using Brine2D.Threading;
 using Microsoft.Extensions.Logging;
 using System.Diagnostics;
-using System.Runtime.InteropServices;
-using System.Runtime.Versioning;
 using Brine2D.Hosting;
 
 namespace Brine2D.Engine;
@@ -15,7 +13,7 @@ namespace Brine2D.Engine;
 /// Main game loop. Runs synchronously on the main thread as required by SDL3.
 /// Scene transitions are non-blocking; loading screens render while the next scene loads in the background.
 /// </summary>
-internal sealed partial class GameLoop
+internal sealed class GameLoop
 {
     private readonly ILogger<GameLoop> _logger;
     private readonly IGameContext _gameContext;
@@ -36,13 +34,6 @@ internal sealed partial class GameLoop
     private TimeSpan _fixedTimeAccumulator;
     private TimeSpan _fixedTotalTime;
     private long _fixedStepCount;
-
-    // Sleeps FrameSleepHeadroomMs short of the target deadline; spin-wait closes the sub-millisecond gap.
-    private const int FrameSleepHeadroomMs = 2;
-
-    // Iterations per spin-wait cycle during the sub-millisecond busy-wait.
-    // Low enough to yield frequently, high enough to avoid excessive loop overhead.
-    private const int FrameSpinWaitIterations = 20;
 
     private readonly Action<double>? _onFixedStepsDiscarded;
 
@@ -116,14 +107,6 @@ internal sealed partial class GameLoop
 
     private void RunGameLoopSync(CancellationToken cancellationToken)
     {
-        var timerPeriodSet = false;
-        if (OperatingSystem.IsWindows())
-        {
-            timeBeginPeriod(1);
-            timerPeriodSet = true;
-            _logger.LogDebug("Windows multimedia timer resolution set to 1ms");
-        }
-
         _cancellationTokenSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         _isRunning = true;
         var token = _cancellationTokenSource.Token;
@@ -228,13 +211,9 @@ internal sealed partial class GameLoop
                     var sleepTime = targetFrameTime - (_stopwatch.Elapsed - frameStartTime);
                     if (sleepTime > TimeSpan.Zero)
                     {
-                        var sleepMs = (int)(sleepTime.TotalMilliseconds) - FrameSleepHeadroomMs;
-                        if (sleepMs > 0)
-                            Thread.Sleep(sleepMs);
-
-                        var targetTime = frameStartTime + targetFrameTime;
-                        while (_stopwatch.Elapsed < targetTime)
-                            Thread.SpinWait(FrameSpinWaitIterations);
+                        // Accurate to well under a millisecond on every platform, including
+                        // Windows, where Thread.Sleep can overshoot by a whole timer tick.
+                        SDL3.SDL.DelayPrecise((ulong)sleepTime.Ticks * (ulong)TimeSpan.NanosecondsPerTick);
                     }
                 }
             }
@@ -247,9 +226,6 @@ internal sealed partial class GameLoop
         }
         finally
         {
-            if (timerPeriodSet)
-                timeEndPeriod(1);
-
             _mainThreadDispatcher.SignalShutdown();
 
             var pendingLoad = trackedLoadTask ?? _sceneLoop.ActiveLoadTask;
@@ -277,11 +253,4 @@ internal sealed partial class GameLoop
         catch (ObjectDisposedException) { }
     }
 
-    [LibraryImport("winmm.dll")]
-    [SupportedOSPlatform("windows")]
-    private static partial uint timeBeginPeriod(uint uPeriod);
-
-    [LibraryImport("winmm.dll")]
-    [SupportedOSPlatform("windows")]
-    private static partial uint timeEndPeriod(uint uPeriod);
 }

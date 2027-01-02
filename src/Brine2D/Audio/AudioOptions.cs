@@ -38,4 +38,19 @@ public class AudioOptions
     /// Gets or sets whether audio is enabled. Set to false to disable all audio.
     /// </summary>
     public bool Enabled { get; set; } = true;
+
+    // Mirrors the attributes above without reflection, so it works in trimmed and AOT builds.
+    internal void Validate(ICollection<string> errors)
+    {
+        if (MaxTracks is < 1 or > 32)
+            errors.Add("MaxTracks must be between 1 and 32.");
+
+        // Written as "is not in range" so that NaN is rejected too.
+        if (MasterVolume is not (>= 0f and <= 1f))
+            errors.Add("MasterVolume must be between 0.0 and 1.0.");
+        if (MusicVolume is not (>= 0f and <= 1f))
+            errors.Add("MusicVolume must be between 0.0 and 1.0.");
+        if (SoundVolume is not (>= 0f and <= 1f))
+            errors.Add("SoundVolume must be between 0.0 and 1.0.");
+    }
 }

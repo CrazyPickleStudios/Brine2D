@@ -9,13 +9,32 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **Trimming and ahead-of-time compilation support.** The engine is now marked `IsAotCompatible`. Trimmed and AOT games
+  need to do two things: give `SaveOptions.SerializerOptions` a source-generated `JsonSerializerContext` covering every
+  saved type, and register scenes with `AddScene<T>()`, `Add<T>()` or `Add(Type)` rather than `SceneBuilder.AddRange`, which warns
+  when trimming. A generic method of your own that forwards a type to `LoadScene<T>`, `AddSystem<T>` or
+  `AddBehavior<T>` may get a trim warning until its type parameter has the same `DynamicallyAccessedMembers` annotation.
+  `EntitySerializer` still requires reflection.
+- **`SceneBuilder.Add(Type)`.** Registers one scene by runtime type, with the same startup validation as `Add<T>()`.
 - **`GameApplication.Run<TScene>()`.** A blocking counterpart to `RunAsync<TScene>()` that runs the game on the calling
   thread instead of a new one, with the same scene factory overload. Call it from the main thread, without awaiting
   anything first. macOS and iOS require windows and events on the main thread, so use `Run` there; on those platforms
   it throws if called from another thread.
 
+### Fixed
+
+- **Shaders on Metal (macOS).** The particle, blur and grayscale shaders were compiled to SPIR-V but handed to Metal as
+  MSL, and every shader was loaded with an entry point name that Metal output does not contain. Checked by compiling the
+  shaders on Windows; not yet run on a Mac.
+
+### Changed
+
+- **Frame limiting uses `SDL_DelayPrecise`** on every platform, replacing the Windows-only `winmm.dll` calls and the
+  sleep-then-spin wait.
+
 ### Deprecated
 
+- **`SceneBuilder.AddRange`.** Chain `Add<T>()`, or call `Add(Type)` for each type. It will be removed in 3.0.
 - **`GameApplication.RunAsync<TScene>()`.** It still works the same way, but using it now produces a compiler
   warning (CS0618). In most programs `await game.RunAsync<TScene>();` becomes `game.Run<TScene>();`. If your code
   needs to carry on while the game runs, such as a headless test, use `Task.Run(() => game.Run<TScene>())`.

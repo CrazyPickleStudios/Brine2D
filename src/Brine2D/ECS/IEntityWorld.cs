@@ -1,4 +1,5 @@
-﻿using Brine2D.Core;
+﻿using System.Diagnostics.CodeAnalysis;
+using Brine2D.Core;
 using Brine2D.ECS.Query;
 using Brine2D.Rendering;
 using Brine2D.ECS.Systems;
@@ -48,7 +49,7 @@ public interface IEntityWorld : IDisposable
     /// </summary>
     /// <typeparam name="T">The system type to create and add.</typeparam>
     /// <param name="configure">Optional configuration action for the system.</param>
-    void AddSystem<T>(Action<T>? configure = null) where T : class, ISystem;
+    void AddSystem<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] T>(Action<T>? configure = null) where T : class, ISystem;
 
     /// <summary>
     /// Adds a pre-constructed system instance to this world, bypassing dependency injection.

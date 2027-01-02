@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Numerics;
 using Brine2D.ECS.Components;
 using Microsoft.Extensions.Logging;
@@ -98,7 +99,7 @@ public class EntityPrefab
     /// prefab.AddBehavior&lt;EnemyAIBehavior&gt;(ai => ai.PatrolRadius = 200f);
     /// </code>
     /// </example>
-    public EntityPrefab AddBehavior<T>(Action<T>? configure = null) where T : Behavior
+    public EntityPrefab AddBehavior<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] T>(Action<T>? configure = null) where T : Behavior
     {
         _componentConfigurators.Add(entity =>
         {

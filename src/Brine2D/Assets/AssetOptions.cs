@@ -32,4 +32,11 @@ public class AssetOptions
 
     internal int EffectiveParallelism
         => MaxPreloadParallelism ?? Math.Min(Environment.ProcessorCount * 2, 32);
+
+    // Mirrors the attributes above without reflection, so it works in trimmed and AOT builds.
+    internal void Validate(ICollection<string> errors)
+    {
+        if (MaxPreloadParallelism is < 1 or > 128)
+            errors.Add("MaxPreloadParallelism must be between 1 and 128 if specified.");
+    }
 }

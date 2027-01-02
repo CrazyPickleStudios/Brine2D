@@ -135,71 +135,19 @@ public class BlurEffect : ISDL3PostProcessEffect, IDisposable
     {
         var device = _deviceHandle.Handle;
         var driverName = SDL3.SDL.GetGPUDeviceDriver(device);
-        var target = ShaderFormatHelper.GetTargetFromDriver(driverName);
-        var shaderFormat = ShaderFormatHelper.GetShaderFormat(target);
+        var format = ShaderCompiler.GetTargetFormat(driverName);
 
         _logger?.LogDebug("Compiling blur shaders for {Driver} via ShaderCross", driverName);
 
-        var vertexBytecode = CompileHLSL(BlurVertexShaderHLSL, SDL3.ShaderCross.ShaderStage.Vertex, target);
-        var fragmentBytecode = CompileHLSL(BlurFragmentShaderHLSL, SDL3.ShaderCross.ShaderStage.Fragment, target);
-
-        _vertexShader = CreateShaderFromBytecode(ShaderStage.Vertex, vertexBytecode, "main", shaderFormat);
-        _fragmentShader = CreateShaderFromBytecode(ShaderStage.Fragment, fragmentBytecode, "main", shaderFormat);
+        _vertexShader = CreateShader(ShaderStage.Vertex,
+            ShaderCompiler.CompileHLSL(BlurVertexShaderHLSL, ShaderStage.Vertex, format));
+        _fragmentShader = CreateShader(ShaderStage.Fragment,
+            ShaderCompiler.CompileHLSL(BlurFragmentShaderHLSL, ShaderStage.Fragment, format));
 
         _logger?.LogDebug("Blur shaders compiled via ShaderCross");
     }
 
-    private static byte[] CompileHLSL(
-        string hlsl,
-        SDL3.ShaderCross.ShaderStage stage,
-        ShaderFormatHelper.GraphicsShaderTarget target)
-    {
-        var sourcePtr = System.Runtime.InteropServices.Marshal.StringToCoTaskMemUTF8(hlsl);
-        var entrypointPtr = System.Runtime.InteropServices.Marshal.StringToCoTaskMemUTF8("main");
-        try
-        {
-            var hlslInfo = new SDL3.ShaderCross.HLSLInfo
-            {
-                Source = sourcePtr,
-                Entrypoint = entrypointPtr,
-                IncludeDir = IntPtr.Zero,
-                Defines = IntPtr.Zero,
-                ShaderStage = stage,
-                Props = 0
-            };
-
-            nint resultPtr;
-            nuint size;
-
-            switch (target)
-            {
-                case ShaderFormatHelper.GraphicsShaderTarget.DXIL:
-                    resultPtr = SDL3.ShaderCross.CompileDXILFromHLSL(ref hlslInfo, out size);
-                    break;
-                case ShaderFormatHelper.GraphicsShaderTarget.DXBC:
-                    resultPtr = SDL3.ShaderCross.CompileDXBCFromHLSL(ref hlslInfo, out size);
-                    break;
-                default:
-                    resultPtr = SDL3.ShaderCross.CompileSPIRVFromHLSL(ref hlslInfo, out size);
-                    break;
-            }
-
-            if (resultPtr == IntPtr.Zero || size == 0)
-                throw new InvalidOperationException($"ShaderCross failed to compile blur {stage} shader for {target}");
-
-            var bytes = new byte[size];
-            System.Runtime.InteropServices.Marshal.Copy(resultPtr, bytes, 0, (int)size);
-            SDL3.SDL.Free(resultPtr);
-            return bytes;
-        }
-        finally
-        {
-            System.Runtime.InteropServices.Marshal.FreeCoTaskMem(sourcePtr);
-            System.Runtime.InteropServices.Marshal.FreeCoTaskMem(entrypointPtr);
-        }
-    }
-
-    private const string BlurVertexShaderHLSL = @"
+    internal const string BlurVertexShaderHLSL = @"
 struct VSOutput
 {
     float4 position : SV_Position;
@@ -218,7 +166,7 @@ VSOutput main(uint vertexID : SV_VertexID)
     return output;
 }";
 
-    private const string BlurFragmentShaderHLSL = @"
+    internal const string BlurFragmentShaderHLSL = @"
 Texture2D inputTexture : register(t0, space2);
 SamplerState inputSampler : register(s0, space2);
 
@@ -253,13 +201,13 @@ float4 main(PSInput input) : SV_Target
     return color;
 }";
 
-    private SDL3Shader CreateShaderFromBytecode(ShaderStage stage, byte[] bytecode, string entryPoint, SDL3.SDL.GPUShaderFormat format)
+    private SDL3Shader CreateShader(ShaderStage stage, ShaderCompiler.CompiledShader compiled)
     {
         var shader = new SDL3Shader($"blur_{stage}", stage, _loggerFactory.CreateLogger<SDL3Shader>());
         
         uint numUniformBuffers = stage == ShaderStage.Fragment ? 1u : 0u;
         
-        if (!shader.Compile(_deviceHandle.Handle, bytecode, entryPoint, format, numUniformBuffers))
+        if (!shader.Compile(_deviceHandle.Handle, compiled.Code, compiled.EntryPoint, compiled.Format, numUniformBuffers))
         {
             shader.Dispose();
             throw new InvalidOperationException($"Failed to compile blur {stage} shader");

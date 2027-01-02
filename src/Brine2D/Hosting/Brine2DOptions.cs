@@ -82,7 +82,7 @@ public sealed class Brine2DOptions
     public WindowOptions Window { get; init; } = new();
 
     /// <summary>
-    ///     Validates all options using DataAnnotations.
+    ///     Validates all options against the limits declared on their properties.
     ///     Called automatically by <see cref="GameApplicationBuilder.Build"/> and at host startup.
     ///     Subsequent calls short-circuit if the first validation succeeded.
     /// </summary>
@@ -95,18 +95,21 @@ public sealed class Brine2DOptions
             return;
 
         var allErrors = new List<string>();
-        var errors = new List<ValidationResult>();
 
-        if (!Validator.TryValidateObject(this, new ValidationContext(this), errors, true))
-            allErrors.AddRange(errors.Select(e => e.ErrorMessage ?? "Unknown validation error"));
+        if (ForceShutdownGracePeriodSeconds is < 0 or > 30)
+            allErrors.Add("ForceShutdownGracePeriodSeconds must be between 0 and 30.");
+        if (LoadingScreenMinimumDisplayMs < 0)
+            allErrors.Add("LoadingScreenMinimumDisplayMs must be 0 or greater.");
+        if (ShutdownTimeoutSeconds is < 1 or > 60)
+            allErrors.Add("ShutdownTimeoutSeconds must be between 1 and 60.");
 
         if (!Headless)
-            ValidateNested(Window, nameof(Window), allErrors);
+            ValidateSection(Window.Validate, nameof(Window), allErrors);
 
-        ValidateNested(Assets, nameof(Assets), allErrors);
-        ValidateNested(Rendering, nameof(Rendering), allErrors);
-        ValidateNested(ECS, nameof(ECS), allErrors);
-        ValidateNested(Audio, nameof(Audio), allErrors);
+        ValidateSection(Assets.Validate, nameof(Assets), allErrors);
+        ValidateSection(Rendering.Validate, nameof(Rendering), allErrors);
+        ValidateSection(ECS.Validate, nameof(ECS), allErrors);
+        ValidateSection(Audio.Validate, nameof(Audio), allErrors);
 
         if (ForceShutdownGracePeriodSeconds >= ShutdownTimeoutSeconds)
         {
@@ -127,28 +130,10 @@ public sealed class Brine2DOptions
         _validated = true;
     }
 
-    private static void ValidateNested(object obj, string propertyPath, List<string> allErrors,
-        HashSet<object>? visited = null)
+    private static void ValidateSection(Action<ICollection<string>> validate, string section, List<string> allErrors)
     {
-        visited ??= new HashSet<object>(ReferenceEqualityComparer.Instance);
-        if (!visited.Add(obj)) return;
-
-        var errors = new List<ValidationResult>();
-        if (!Validator.TryValidateObject(obj, new ValidationContext(obj), errors, true))
-        {
-            foreach (var error in errors)
-                allErrors.Add($"{propertyPath}: {error.ErrorMessage}");
-        }
-
-        foreach (var prop in obj.GetType().GetProperties()
-            .Where(p => p.CanRead
-                && !p.PropertyType.IsValueType
-                && p.PropertyType != typeof(string)
-                && !typeof(System.Collections.IEnumerable).IsAssignableFrom(p.PropertyType)))
-        {
-            var value = prop.GetValue(obj);
-            if (value != null)
-                ValidateNested(value, $"{propertyPath}.{prop.Name}", allErrors, visited);
-        }
+        var errors = new List<string>();
+        validate(errors);
+        allErrors.AddRange(errors.Select(e => $"{section}: {e}"));
     }
 }
