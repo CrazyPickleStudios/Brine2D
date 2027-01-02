@@ -40,22 +40,22 @@
 		<PackageReference Include="Microsoft.Extensions.Hosting" Version="11.0.1" />
 		<PackageReference Include="Microsoft.Extensions.Logging" Version="11.0.1" />
 		<PackageReference Include="Microsoft.Extensions.ObjectPool" Version="11.0.1" />
-		<PackageReference Include="SDL3-CS" Version="3.4.20" />
-		<PackageReference Include="SDL3-CS.Windows" Version="3.4.20" />
-		<PackageReference Include="SDL3-CS.Windows.Image" Version="3.4.8.1" />
-		<PackageReference Include="SDL3-CS.Windows.TTF" Version="3.2.2.15" />
-		<PackageReference Include="SDL3-CS.Windows.Mixer" Version="3.2.4.15" />
-		<PackageReference Include="SDL3-CS.Windows.Shadercross" Version="3.0.0.15" />
-		<PackageReference Include="SDL3-CS.Linux" Version="3.4.20" />
-		<PackageReference Include="SDL3-CS.Linux.Image" Version="3.4.8.1" />
-		<PackageReference Include="SDL3-CS.Linux.TTF" Version="3.2.2.15" />
-		<PackageReference Include="SDL3-CS.Linux.Mixer" Version="3.2.4.15" />
-		<PackageReference Include="SDL3-CS.Linux.Shadercross" Version="3.0.0.15" />
-		<PackageReference Include="SDL3-CS.MacOS" Version="3.4.20" />
-		<PackageReference Include="SDL3-CS.MacOS.Image" Version="3.4.8.1" />
-		<PackageReference Include="SDL3-CS.MacOS.TTF" Version="3.2.2.15" />
-		<PackageReference Include="SDL3-CS.MacOS.Mixer" Version="3.2.4.15" />
-		<PackageReference Include="SDL3-CS.MacOS.Shadercross" Version="3.0.0.15" />
+		<PackageReference Include="SDL3-CS" Version="3.4.22" />
+		<PackageReference Include="SDL3-CS.Windows" Version="3.4.22" />
+		<PackageReference Include="SDL3-CS.Windows.Image" Version="3.4.10.1" />
+		<PackageReference Include="SDL3-CS.Windows.TTF" Version="3.2.2.16" />
+		<PackageReference Include="SDL3-CS.Windows.Mixer" Version="3.2.6" />
+		<PackageReference Include="SDL3-CS.Windows.Shadercross" Version="3.0.0.16" />
+		<PackageReference Include="SDL3-CS.Linux" Version="3.4.22" />
+		<PackageReference Include="SDL3-CS.Linux.Image" Version="3.4.10.1" />
+		<PackageReference Include="SDL3-CS.Linux.TTF" Version="3.2.2.16" />
+		<PackageReference Include="SDL3-CS.Linux.Mixer" Version="3.2.6" />
+		<PackageReference Include="SDL3-CS.Linux.Shadercross" Version="3.0.0.16" />
+		<PackageReference Include="SDL3-CS.MacOS" Version="3.4.22" />
+		<PackageReference Include="SDL3-CS.MacOS.Image" Version="3.4.10.1" />
+		<PackageReference Include="SDL3-CS.MacOS.TTF" Version="3.2.2.16" />
+		<PackageReference Include="SDL3-CS.MacOS.Mixer" Version="3.2.6" />
+		<PackageReference Include="SDL3-CS.MacOS.Shadercross" Version="3.0.0.16" />
 		<PackageReference Include="ZstdSharp.Port" Version="0.9.1" />
 	</ItemGroup>
 
